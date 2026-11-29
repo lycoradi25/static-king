@@ -1,0 +1,199 @@
+diff --git a/src/sk_main.cpp b/src/sk_main.cpp
+new file mode 100644
+index 0000000..c9e8ef8
+--- /dev/null
++++ b/src/sk_main.cpp
+@@ -0,0 +1,31 @@
++// Static King: browser build entry. Same start-up as main.cpp, without the stdin loop.
++#include <iostream>
++#include "bitboard.h"
++#include "endgame.h"
++#include "position.h"
++#include "psqt.h"
++#include "search.h"
++#include "thread.h"
++#include "tt.h"
++#include "uci.h"
++#include "piece.h"
++#include "variant.h"
++#include "xboard.h"
++using namespace Stockfish;
++extern "C" void sk_init() {
++  pieceMap.init();
++  variants.init();
++  char arg0[] = "fsf";
++  char* argv[] = {arg0, nullptr};
++  CommandLine::init(1, argv);
++  UCI::init(Options);
++  Tune::init();
++  PSQT::init(variants.find(Options["UCI_Variant"])->second);
++  Bitboards::init();
++  Position::init();
++  Bitbases::init();
++  Endgames::init();
++  Threads.set(1);
++  Search::clear();
++  Options["Use NNUE"] = std::string("false");
++}
+diff --git a/src/thread.cpp b/src/thread.cpp
+index fc78957..f0a71b0 100644
+--- a/src/thread.cpp
++++ b/src/thread.cpp
+@@ -36,6 +36,14 @@ ThreadPool Threads; // Global object
+ /// Thread constructor launches the thread and waits until it goes to sleep
+ /// in idle_loop(). Note that 'searching' and 'exit' should be already set.
+ 
++#ifdef SK_SINGLE
++// Static King: one thread, search runs right away in the caller (no SharedArrayBuffer in the browser)
++Thread::Thread(size_t n) : idx(n) { searching = false; }
++Thread::~Thread() {}
++void Thread::start_searching() { if (exit) return; searching = true; search(); searching = false; }
++void Thread::wait_for_search_finished() {}
++void Thread::idle_loop() {}
++#else
+ Thread::Thread(size_t n) : idx(n), stdThread(&Thread::idle_loop, this) {
+ 
+   wait_for_search_finished();
+@@ -55,27 +63,6 @@ Thread::~Thread() {
+ }
+ 
+ 
+-/// Thread::clear() reset histories, usually before a new game
+-
+-void Thread::clear() {
+-
+-  counterMoves.fill(MOVE_NONE);
+-  mainHistory.fill(0);
+-  gateHistory.fill(0);
+-  lowPlyHistory.fill(0);
+-  captureHistory.fill(0);
+-
+-  for (bool inCheck : { false, true })
+-      for (StatsType c : { NoCaptures, Captures })
+-      {
+-          for (auto& to : continuationHistory[inCheck][c])
+-                for (auto& h : to)
+-                      h->fill(0);
+-          continuationHistory[inCheck][c][NO_PIECE][0]->fill(Search::CounterMovePruneThreshold - 1);
+-      }
+-}
+-
+-
+ /// Thread::start_searching() wakes up the thread that will start the search
+ 
+ void Thread::start_searching() {
+@@ -131,6 +118,29 @@ void Thread::idle_loop() {
+   }
+ }
+ 
++#endif
++
++/// Thread::clear() reset histories, usually before a new game
++
++void Thread::clear() {
++
++  counterMoves.fill(MOVE_NONE);
++  mainHistory.fill(0);
++  gateHistory.fill(0);
++  lowPlyHistory.fill(0);
++  captureHistory.fill(0);
++
++  for (bool inCheck : { false, true })
++      for (StatsType c : { NoCaptures, Captures })
++      {
++          for (auto& to : continuationHistory[inCheck][c])
++                for (auto& h : to)
++                      h->fill(0);
++          continuationHistory[inCheck][c][NO_PIECE][0]->fill(Search::CounterMovePruneThreshold - 1);
++      }
++}
++
++
+ /// ThreadPool::set() creates/destroys threads to match the requested number.
+ /// Created and launched threads will immediately go to sleep in idle_loop.
+ /// Upon resizing, threads are recreated to allow for binding if necessary.
+diff --git a/src/thread.h b/src/thread.h
+index 464be79..33089dc 100644
+--- a/src/thread.h
++++ b/src/thread.h
+@@ -45,7 +45,9 @@ class Thread {
+   std::condition_variable cv;
+   size_t idx;
+   bool exit = false, searching = true; // Set before starting std::thread
++#ifndef SK_SINGLE
+   NativeThread stdThread;
++#endif
+ 
+ public:
+   explicit Thread(size_t);
+diff --git a/src/tt.cpp b/src/tt.cpp
+index 5982d93..d46ddb1 100644
+--- a/src/tt.cpp
++++ b/src/tt.cpp
+@@ -84,7 +84,12 @@ void TranspositionTable::resize(size_t mbSize) {
+ //  in a multi-threaded way.
+ 
+ void TranspositionTable::clear() {
++#ifdef SK_SINGLE
++  std::memset(&table[0], 0, clusterCount * sizeof(Cluster));
++  return;
++#endif
+ 
++#ifndef SK_SINGLE
+   std::vector<std::thread> threads;
+ 
+   for (size_t idx = 0; idx < Options["Threads"]; ++idx)
+@@ -107,6 +112,7 @@ void TranspositionTable::clear() {
+ 
+   for (std::thread& th : threads)
+       th.join();
++#endif
+ }
+ 
+ 
+diff --git a/src/uci.cpp b/src/uci.cpp
+index 972adc6..6a235b0 100644
+--- a/src/uci.cpp
++++ b/src/uci.cpp
+@@ -618,3 +618,29 @@ bool UCI::is_valid_option(UCI::OptionsMap& options, std::string& name) {
+ Protocol CurrentProtocol = UCI_GENERAL; // Global object
+ 
+ } // namespace Stockfish
++
++// ---------- Static King: browser entry (one command at a time, no stdin) ----------
++#ifdef SK_SINGLE
++namespace {
++  Stockfish::Position* skPos = nullptr;
++  Stockfish::StateListPtr skStates;
++}
++extern "C" void sk_cmd(const char* c) {
++  using namespace Stockfish;
++  if (!skPos) {
++      skStates = StateListPtr(new std::deque<StateInfo>(1));
++      skPos = new Position();
++      skPos->set(variants.find(Options["UCI_Variant"])->second, variants.find(Options["UCI_Variant"])->second->startFen, false, &skStates->back(), Threads.main());
++      XBoard::stateMachine = new XBoard::StateMachine(*skPos, skStates);
++  }
++  std::istringstream is(c);
++  std::string token;
++  is >> std::skipws >> token;
++  if (token == "setoption") setoption(is);
++  else if (token == "position") position(*skPos, is, skStates);
++  else if (token == "go") go(*skPos, is, skStates);
++  else if (token == "ucinewgame") Search::clear();
++  else if (token == "isready") sync_cout << "readyok" << sync_endl;
++  else if (token == "uci") sync_cout << "id name " << engine_info(true) << "\nuciok" << sync_endl;
++}
++#endif
+diff --git a/src/xboard.cpp b/src/xboard.cpp
+index 20b9712..e3540de 100644
+--- a/src/xboard.cpp
++++ b/src/xboard.cpp
+@@ -16,6 +16,7 @@
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include <iterator>
+ #include <iostream>
+ #include <string>
+ 

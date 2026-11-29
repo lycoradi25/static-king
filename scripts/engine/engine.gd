@@ -2,7 +2,8 @@ class_name FishEngine
 extends Node
 ## Fairy-Stockfish (GPLv3) 연결. 언제나 최대 세기 (Skill Level 을 낮추지 않음).
 ## - 웹: engine/ 의 stockfish.js · .wasm · .worker.js 를 pck 에서 읽어 브라우저에서 돌림 (JavaScriptBridge).
-##   브라우저가 SharedArrayBuffer 를 써야 함 → itch.io 에서 "SharedArrayBuffer support" 를 켠다.
+##   SharedArrayBuffer 가 있으면 (itch.io "SharedArrayBuffer support") 여러 스레드 판,
+##   없으면 (Claude 페이지 등) engine/single/ 의 한 스레드 판을 Web Worker 에서 돌림.
 ## - PC · 클라우드: 따로 돌리는 프로그램 (UCI). $STATIC_KING_ENGINE (실행 파일) 또는 node + tools/fsf_uci.js.
 ## 없으면 available() = false → 화면이 "엔진 없음" 을 띄우고 아무 수나 둠 (시험용).
 
@@ -35,19 +36,27 @@ func start() -> void:
 
 # ---------- 웹 ----------
 func _start_web() -> void:
+	JavaScriptBridge.eval("window.SK = {lines: [], ok: false, err: ''};", true)
+	var sab: Variant = JavaScriptBridge.eval("self.crossOriginIsolated ? 1 : 0", true)
+	if sab != null and int(sab) == 1:
+		_start_web_threads()
+	else:
+		_start_web_single()
+	_mode = "web"
+
+## 여러 스레드 판 (npm fairy-stockfish-nnue.wasm)
+func _start_web_threads() -> void:
 	var js := FileAccess.get_file_as_string("res://engine/stockfish.js")
 	var wk := FileAccess.get_file_as_string("res://engine/stockfish.worker.js")
 	var wasm := FileAccess.get_file_as_bytes("res://engine/stockfish.wasm")
 	if js == "" or wasm.is_empty():
 		push_warning("engine files missing")
 		return
-	JavaScriptBridge.eval("window.SK = {lines: [], ok: false, err: ''};", true)
 	var code := """
 (async () => {
   try {
 	const js = %s, wk = %s, b64 = %s;
 	const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
-	if (!self.crossOriginIsolated) throw new Error('no-sab');
 	const jsUrl = URL.createObjectURL(new Blob([js], {type: 'text/javascript'}));
 	const wkUrl = URL.createObjectURL(new Blob([wk], {type: 'text/javascript'}));
 	(0, eval)(js);
@@ -60,7 +69,48 @@ func _start_web() -> void:
 })();
 """ % [JSON.stringify(js), JSON.stringify(wk), JSON.stringify(Marshalls.raw_to_base64(wasm))]
 	JavaScriptBridge.eval(code, true)
-	_mode = "web"
+
+## 한 스레드 판 (engine/single, Web Worker 하나에서 탐색)
+func _start_web_single() -> void:
+	var js := FileAccess.get_file_as_string("res://engine/single/fsf1.js")
+	var wasm := FileAccess.get_file_as_bytes("res://engine/single/fsf1.wasm")
+	if js == "" or wasm.is_empty():
+		push_warning("single engine files missing")
+		return
+	var code := """
+(() => {
+  try {
+	const js = %s, b64 = %s;
+	const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+	const glue = js + `
+let M = null, q = [];
+function run(d) { if (d && d.w) { M.FS.writeFile(d.w[0], d.w[1]); return; } M.ccall('sk_cmd', null, ['string'], [d]); }
+onmessage = e => {
+  const d = e.data;
+  if (d && d.init) {
+    FSF({instantiateWasm: (imp, ok) => { WebAssembly.instantiate(d.init, imp).then(r => ok(r.instance, r.module), err => postMessage('__err ' + err)); return {}; }, locateFile: f => f, print: l => postMessage(l), printErr: () => {}}).then(m => {
+      M = m; m.ccall('sk_init', null, [], []); postMessage('__ready'); q.splice(0).forEach(run);
+    }, err => postMessage('__err ' + err));
+    return;
+  }
+  if (!M) { q.push(d); return; }
+  run(d);
+};`;
+	const w = new Worker(URL.createObjectURL(new Blob([glue], {type: 'text/javascript'})));
+	w.onmessage = e => {
+	  const l = String(e.data);
+	  if (l === '__ready') { SK.ok = true; return; }
+	  if (l.startsWith('__err')) { SK.err = l; return; }
+	  SK.lines.push(l);
+	};
+	w.onerror = e => { SK.err = 'worker ' + (e.message || e); };
+	SK.send = c => w.postMessage(c);
+	SK.fs = {writeFile: (p, t) => w.postMessage({w: [p, t]})};
+	w.postMessage({init: bin}, [bin]);
+  } catch (e) { SK.err = String(e); }
+})();
+""" % [JSON.stringify(js), JSON.stringify(Marshalls.raw_to_base64(wasm))]
+	JavaScriptBridge.eval(code, true)
 
 func _web_poll() -> void:
 	if not _ok:
