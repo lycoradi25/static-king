@@ -1,0 +1,5 @@
+.godot/
+out/
+build/
+engine/native/
+*.tmp

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# 규칙 시험.  사용: tools/test.sh
+# 스크립트 오류 (SCRIPT ERROR · Parse Error) 가 하나라도 있으면 PASS 줄이 있어도 FAIL.
+cd "$(dirname "$0")/.."
+. tools/godot_path.sh
+[ -z "${NODE:-}" ] && command -v node >/dev/null 2>&1 && export NODE="$(command -v node)"
+"$G" --headless --path . --import >/dev/null 2>&1 || true
+out=$("$G" --headless --path . -s res://tests/run_tests.gd 2>&1)
+code=$?
+echo "$out" | grep -E "^(PASS|FAIL|SKIP|RESULT)"
+errs=$(echo "$out" | grep -E "SCRIPT ERROR|Parse Error|Compile Error|Failed to load script" | sort -u)
+if [ -n "$errs" ]; then
+  echo "$out" | grep -E -A3 "SCRIPT ERROR|Parse Error|Compile Error" | head -40
+  echo "RESULT 스크립트 오류 있음 → FAIL"
+  exit 1
+fi
+exit $code

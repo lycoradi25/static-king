@@ -1,0 +1,263 @@
+class_name Board
+extends RefCounted
+## 체스판 규칙 (요정 기물 포함). Node 를 쓰지 않음 → 시험 · 봇에서 그대로 씀.
+## 칸 번호 = file + rank*8 (a1 = 0, h8 = 63). 수 = UCI 글 ("e2e4", "e7e8q").
+## 승급은 퀸만. 캐슬링은 진짜 룩 (R/r) 이 제자리에 있을 때만.
+
+var sq: Array[String] = []
+var white_to_move := true
+var castle := ""          # "KQkq" 의 일부
+var ep := -1              # 앙파상으로 잡을 수 있는 칸
+var halfmove := 0
+var fullmove := 1
+
+static func from_fen(fen: String) -> Board:
+	var b := Board.new()
+	b.sq.resize(64)
+	b.sq.fill("")
+	var f := fen.split(" ")
+	var rows := f[0].split("/")
+	for r in 8:
+		var file := 0
+		for ch in rows[r]:
+			if ch.is_valid_int():
+				file += int(ch)
+			else:
+				b.sq[file + (7 - r) * 8] = ch
+				file += 1
+	b.white_to_move = f.size() < 2 or f[1] == "w"
+	b.castle = f[2] if f.size() > 2 and f[2] != "-" else ""
+	b.ep = name_to_sq(f[3]) if f.size() > 3 and f[3] != "-" else -1
+	b.halfmove = int(f[4]) if f.size() > 4 else 0
+	b.fullmove = int(f[5]) if f.size() > 5 else 1
+	b._fix_castle()
+	return b
+
+func to_fen() -> String:
+	var rows: Array[String] = []
+	for r in range(7, -1, -1):
+		var s := ""
+		var empty := 0
+		for file in 8:
+			var p := sq[file + r * 8]
+			if p == "":
+				empty += 1
+			else:
+				if empty > 0:
+					s += str(empty)
+					empty = 0
+				s += p
+		if empty > 0:
+			s += str(empty)
+		rows.append(s)
+	return "%s %s %s %s %d %d" % ["/".join(rows), "w" if white_to_move else "b", castle if castle != "" else "-", sq_name(ep) if ep >= 0 else "-", halfmove, fullmove]
+
+func copy() -> Board:
+	var b := Board.new()
+	b.sq = sq.duplicate()
+	b.white_to_move = white_to_move
+	b.castle = castle
+	b.ep = ep
+	b.halfmove = halfmove
+	b.fullmove = fullmove
+	return b
+
+static func sq_name(i: int) -> String:
+	return "abcdefgh"[i % 8] + str(i / 8 + 1)
+
+static func name_to_sq(n: String) -> int:
+	return "abcdefgh".find(n[0]) + (int(n[1]) - 1) * 8
+
+static func is_white(p: String) -> bool:
+	return p != "" and p == p.to_upper()
+
+## 캐슬링 권리 정리: 킹 · 진짜 룩이 제자리에 없으면 지운다 (룩을 챈슬러로 키우면 캐슬링 없음)
+func _fix_castle() -> void:
+	var out := ""
+	for c in castle:
+		var ok := false
+		match c:
+			"K": ok = sq[4] == "K" and sq[7] == "R"
+			"Q": ok = sq[4] == "K" and sq[0] == "R"
+			"k": ok = sq[60] == "k" and sq[63] == "r"
+			"q": ok = sq[60] == "k" and sq[56] == "r"
+		if ok:
+			out += c
+	castle = out
+
+func king_sq(white: bool) -> int:
+	return sq.find("K" if white else "k")
+
+## i 칸을 by_white 쪽이 노리나
+func attacked(i: int, by_white: bool) -> bool:
+	var f := i % 8
+	var r := i / 8
+	# 폰
+	var pr := r - 1 if by_white else r + 1
+	if pr >= 0 and pr < 8:
+		for df in [-1, 1]:
+			var pf: int = f + df
+			if pf >= 0 and pf < 8 and sq[pf + pr * 8] == ("P" if by_white else "p"):
+				return true
+	# 나머지: 칸마다 그 기물이 i 에 닿나 (기물이 적어 충분히 빠름)
+	for j in 64:
+		var p := sq[j]
+		if p == "" or is_white(p) != by_white or p.to_lower() == "p":
+			continue
+		if i in _reach(j, p):
+			return true
+	return false
+
+## j 칸 기물 p 가 닿는 칸들 (자기 편 막힘 무시 — 잡기 판단용, 막힌 칸까지 포함)
+func _reach(j: int, p: String) -> Array[int]:
+	var out: Array[int] = []
+	var f := j % 8
+	var r := j / 8
+	for part in Pieces.parts(p):
+		var dirs: Array = part[0]
+		var slide: bool = part[1]
+		for d in dirs:
+			var nf: int = f + d[0]
+			var nr: int = r + d[1]
+			while nf >= 0 and nf < 8 and nr >= 0 and nr < 8:
+				var t := nf + nr * 8
+				out.append(t)
+				if not slide or sq[t] != "":
+					break
+				nf += d[0]
+				nr += d[1]
+	return out
+
+func in_check() -> bool:
+	var k := king_sq(white_to_move)
+	return k >= 0 and attacked(k, not white_to_move)
+
+func legal_moves() -> Array[String]:
+	var out: Array[String] = []
+	for m in _pseudo():
+		var b := copy()
+		b._apply(m)
+		var k := b.king_sq(white_to_move)
+		if k >= 0 and not b.attacked(k, not white_to_move):
+			out.append(m)
+	return out
+
+func legal_from(i: int) -> Array[String]:
+	var pre := sq_name(i)
+	return legal_moves().filter(func(m: String) -> bool: return m.begins_with(pre))
+
+func is_mate() -> bool:
+	return in_check() and legal_moves().is_empty()
+
+func is_stalemate() -> bool:
+	return not in_check() and legal_moves().is_empty()
+
+func play(m: String) -> bool:
+	if not m in legal_moves():
+		return false
+	_apply(m)
+	return true
+
+## 이 수가 잡는 기물 ("" = 안 잡음, 앙파상 포함)
+func captured_by(m: String) -> String:
+	var from := name_to_sq(m.substr(0, 2))
+	var to := name_to_sq(m.substr(2, 2))
+	if sq[to] != "":
+		return sq[to]
+	if sq[from].to_lower() == "p" and to == ep:
+		return "p" if is_white(sq[from]) else "P"
+	return ""
+
+func _pseudo() -> Array[String]:
+	var out: Array[String] = []
+	var w := white_to_move
+	for i in 64:
+		var p := sq[i]
+		if p == "" or is_white(p) != w:
+			continue
+		if p.to_lower() == "p":
+			_pawn_moves(out, i, w)
+			continue
+		for t in _reach(i, p):
+			if sq[t] == "" or is_white(sq[t]) != w:
+				out.append(sq_name(i) + sq_name(t))
+		if p.to_lower() == "k":
+			_castles(out, i, w)
+	return out
+
+func _pawn_moves(out: Array[String], i: int, w: bool) -> void:
+	var f := i % 8
+	var r := i / 8
+	var dr := 1 if w else -1
+	var nr := r + dr
+	if nr < 0 or nr > 7:
+		return
+	var promo := "q" if nr == (7 if w else 0) else ""
+	var one := f + nr * 8
+	if sq[one] == "":
+		out.append(sq_name(i) + sq_name(one) + promo)
+		var start := 1 if w else 6
+		var two := f + (r + 2 * dr) * 8
+		if r == start and sq[two] == "":
+			out.append(sq_name(i) + sq_name(two))
+	for df in [-1, 1]:
+		var nf: int = f + df
+		if nf < 0 or nf > 7:
+			continue
+		var t := nf + nr * 8
+		if (sq[t] != "" and is_white(sq[t]) != w) or t == ep:
+			out.append(sq_name(i) + sq_name(t) + promo)
+
+func _castles(out: Array[String], k: int, w: bool) -> void:
+	if attacked(k, not w):
+		return
+	var base := 0 if w else 56
+	if k != base + 4:
+		return
+	if castle.contains("K" if w else "k") and sq[base + 5] == "" and sq[base + 6] == "" \
+			and not attacked(base + 5, not w) and not attacked(base + 6, not w):
+		out.append(sq_name(k) + sq_name(base + 6))
+	if castle.contains("Q" if w else "q") and sq[base + 1] == "" and sq[base + 2] == "" and sq[base + 3] == "" \
+			and not attacked(base + 3, not w) and not attacked(base + 2, not w):
+		out.append(sq_name(k) + sq_name(base + 2))
+
+func _apply(m: String) -> void:
+	var from := name_to_sq(m.substr(0, 2))
+	var to := name_to_sq(m.substr(2, 2))
+	var p := sq[from]
+	var low := p.to_lower()
+	var cap := sq[to] != ""
+	# 앙파상
+	if low == "p" and to == ep:
+		sq[to + (-8 if is_white(p) else 8)] = ""
+		cap = true
+	# 캐슬링: 룩도 옮김
+	if low == "k" and abs(to - from) == 2:
+		if to > from:
+			sq[from + 1] = sq[from + 3]
+			sq[from + 3] = ""
+		else:
+			sq[from - 1] = sq[from - 4]
+			sq[from - 4] = ""
+	sq[to] = p
+	sq[from] = ""
+	if m.length() > 4:
+		var promo := m[4]
+		sq[to] = promo.to_upper() if is_white(p) else promo
+	ep = (from + to) / 2 if low == "p" and abs(to - from) == 16 else -1
+	halfmove = 0 if (low == "p" or cap) else halfmove + 1
+	if not white_to_move:
+		fullmove += 1
+	white_to_move = not white_to_move
+	_fix_castle()
+
+## 시험용: 수 세기
+func perft(depth: int) -> int:
+	if depth == 0:
+		return 1
+	var n := 0
+	for m in legal_moves():
+		var b := copy()
+		b._apply(m)
+		n += b.perft(depth - 1)
+	return n

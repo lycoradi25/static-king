@@ -1,0 +1,46 @@
+# Static King (고도) — 작업 규칙
+
+> inkmate 와 따로인 두 번째 게임. 낡은 브라운관 TV 속 체스 기계 (Fairy-Stockfish, 최대 세기) 를 계속 지면서 키운 기물로 이기는 로그라이트.
+> 새로 정한 것은 먼저 `docs/결정.md` 에 날짜 + 사용자 말 그대로. 이 파일은 오래 갈 규칙만 (150줄 이내).
+
+## 0. 꼭 지킬 것
+1. 사용자의 최신 지시가 이 파일보다 우선한다.
+2. 사용자가 직접 고친 파일 · 값은 덮어쓰지 않는다 (바꿔야 하면 먼저 묻는다).
+3. 자동 시험 통과는 재미 · 그림 승인이 아니다. 재미 · 보기 좋음은 사용자가 정한다.
+4. Claude 의 제안은 💡 로만 적는다. `docs/결정.md` "정한 것" 에는 사용자가 답한 것만.
+5. 같은 것을 3번 고쳐도 나아지지 않으면 멈추고 보여 주며 묻는다.
+
+## 1. 사용자
+- 코딩을 하지 않는다. 설명은 쉬운 한국어로, 명령은 복사해서 붙여 넣을 수 있게 한 줄로.
+- 보고 = 코드로 확인함 / 화면으로 확인함 / 확인 못 함 (손맛 · 소리 · 재미).
+
+## 2. 처음 읽을 것
+1. 이 파일 2. `docs/상태.md` 3. 필요할 때만 `docs/결정.md` · `docs/단계_테크트리.md`
+
+## 3. 폴더
+| 곳 | 무엇 |
+|---|---|
+| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · 요정 행마 · `pieces.gd` 기물표 · 엔진 변형 설정 · `run_state.gd` 돈 · 강화 · 단계 |
+| `scripts/engine/engine.gd` | Fairy-Stockfish 연결 (웹 = 브라우저 안 · PC/클라우드 = 따로 돌리는 프로그램) |
+| `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 · `game.gd` 흐름 · `text.gd` 글 · `sfx.gd` 소리 |
+| `shaders/` | `crt.gdshader` 브라운관 · `room.gdshader` 방 |
+| `data/` | `stages.cfg` 8단계 배치 · `tree.cfg` 테크트리 · 값 (메모장으로 고침) |
+| `engine/` | Fairy-Stockfish 웹판 (GPLv3, npm `fairy-stockfish-nnue.wasm` 1.1.12) |
+| `tests/` · `tools/` | 시험 · 화면 찍기 · 웹 만들기 |
+
+## 4. 규칙
+- 요정 기물 글자는 `pieces.gd parts()` 와 `variant_ini()` 가 꼭 같아야 한다 (엔진이 같은 규칙으로 둠).
+- 단계 배치를 바꾸면 스톡피시로 "이길 수 있는 배치" 인지 확인하고 `stages.cfg` 주석의 평가를 고친다. 폰은 1 · 8 줄에 못 둔다.
+- 규칙은 결정적: 난수는 시드 받은 RNG 하나.
+- GDScript 타입을 적는다. 파일이 300줄을 넘으면 나눌 자리를 찾는다.
+- 이름 주의: `Engine` · `_set` · `_ready` 같은 고도 안 이름을 쓰지 않는다 (11-29 실수).
+
+## 5. 시험과 확인
+- 규칙 · 엔진: `tools/test.sh` (엔진 시험은 node 가 있을 때)
+- 화면: `tools/shot.sh out/a.png --scene=play|shop|keep|result|boot --stage=N --buy=n_h --moves=e2e4 --select=g1` → 그림을 직접 열어 본다
+- 웹판: `tools/build_web.sh` → `build/web/` → `python tools/serve_web.py build/web 8000` (엔진에 COOP/COEP 머리말이 필요)
+- 고도 = 4.7.2 stable · 렌더러 = Compatibility (웹 때문에)
+
+## 6. 저장 (git)
+- 원본 = `lycoradi25/static-king`. Claude 는 작업 가지 (`claude/…`) 에 푸시 → 사용자가 한 줄로 합침.
+- 커밋 메시지 = 작업 로그 (한국어, 무엇을 왜).
