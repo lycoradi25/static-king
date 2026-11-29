@@ -214,6 +214,26 @@ func _run_state() -> void:
 	check("합체 → 핵폭탄 폰, 재료 사라짐", fz.fuse("fuse_nuke", e2, [d2, f2]) and fz.army[e2] == "nuke" and not fz.army.has(d2) and not fz.army.has(f2))
 	var fb := Board.from_fen(fz.start_fen())
 	check("합체한 판 = 재료 칸 빔", fb.sq[e2] == "NUKE" and fb.sq[d2] == "" and fb.sq[f2] == "", fz.start_fen())
+	# 하드 모드: 2판 질 때마다 기계 기물 하나 강화 (미리 정해 둔 것), 2단계까지
+	var hd := RunState.new(4)
+	hd.set_hard()
+	var plan: Dictionary = hd.enemy_next.duplicate()
+	hd.lose()
+	check("하드: 1판 지면 아직 그대로 (예고만)", hd.enemy_last.is_empty() and int(hd.enemy_next["in"]) == 1)
+	hd.lose()
+	var esq: int = plan["sq"]
+	check("하드: 2판 지면 예고한 기계 기물 강화", hd.enemy[esq] == hd.item_letter(plan["id"]) and hd.enemy_last.size() == 3, str(hd.enemy_last))
+	var hb := Board.from_fen(hd.start_fen())
+	check("하드: 판에 강화한 기계 기물", hb.sq[esq] == hd.enemy[esq] and not Board.is_white(hb.sq[esq]), hd.start_fen())
+	for k in 30:
+		hd.lose()
+	var top_tier := 0
+	for i in hd.enemy:
+		top_tier = maxi(top_tier, Pieces.tier(hd.enemy[i]))
+	check("하드: 기계는 2단계 걸음까지만 (능력 괴물 없음)", top_tier <= 2, str(hd.enemy))
+	check("하드: 엔진에 기계 기물 걸음도", hd.enemy.values().all(func(c: String) -> bool: return c in hd.engine_codes()))
+	check("보통 모드: 기계 그대로", RunState.new(4).start_fen() == RunState.START)
+	check("기물까지 가는 길", RunState.new(1).path_to("guard") == ["p", "bero", "guard"], str(RunState.new(1).path_to("guard")))
 	var hr := RunState.new(3)
 	hr.army[d2] = "hero"
 	check("영웅이 있으면 엔진에 아마존도", "amazon" in hr.engine_codes())
@@ -310,6 +330,27 @@ func _engine() -> void:
 		if got != ours:
 			pbad.append("%s 엔진 %d 우리 %d" % [code, got, ours])
 	check("수 세기 2수 = 엔진과 같음 (요정 기물 %d종)" % codes.size(), pbad.is_empty(), str(pbad))
+	# 하드 모드: 기계 쪽 요정 기물 (흑은 앞뒤가 뒤집힘)
+	pbad.clear()
+	for code in codes:
+		var pb := Board.from_fen("r3k2r/ppp2ppp/2n1(%s)3/3pp3/3PP3/2N1B3/PPP2PPP/R3K2R b KQkq - 0 1" % code)
+		var pv := Pieces.build_engine([code])
+		e.set_variant(pv[0], pv[1])
+		lines.clear()
+		e.send_raw("position fen " + pb.to_engine_fen())
+		e.send_raw("go perft 2")
+		var got := -1
+		for i in 200:
+			for l in lines:
+				if l.begins_with("Nodes searched"):
+					got = int(l.split(":")[1])
+			if got >= 0:
+				break
+			await create_timer(0.03).timeout
+		var ours := pb.perft(2)
+		if got != ours:
+			pbad.append("%s 엔진 %d 우리 %d" % [code, got, ours])
+	check("수 세기 2수 = 엔진과 같음 (기계 쪽 요정 기물)", pbad.is_empty(), str(pbad))
 	# 고른 수만 (searchmoves): 기절 · 킹만
 	res.clear()
 	var sb := Board.from_fen(RunState.START)

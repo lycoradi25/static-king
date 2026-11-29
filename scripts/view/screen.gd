@@ -64,7 +64,7 @@ func click(pos: Vector2) -> void:
 		if (b[0] as Rect2).has_point(pos):
 			game.press(b[1])
 			return
-	if game.state == Game.St.BOOT or game.state == Game.St.RESULT or game.state == Game.St.END:
+	if game.state == Game.St.BOOT or game.state == Game.St.RESULT:
 		game.press("any")
 		return
 	var i := board_sq(pos)
@@ -142,16 +142,24 @@ func _draw_boot() -> void:
 	var line := T.s("press") if eng_ok else (game.engine_note if game.engine_note != "" else T.s("warming"))
 	if fmod(t, 1.0) < 0.7 or not eng_ok:
 		txt(Vector2(0, 320), line, 11, C_ACCENT if eng_ok else C_DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
+	if game.hard_unlocked() and (eng_ok or t > 8.0):
+		button(Rect2(W / 2 - 70, 350, 140, 24), T.s("new_hard"), "new_hard")
 	_draw_machine()
 
+## 엔딩: 기계를 한 번 이기면 끝 → 하드 모드가 열림 (11-29 사용자)
 func _draw_end() -> void:
-	txt(Vector2(0, 200), T.s("end_title"), 33, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, W)
-	txt(Vector2(0, 260), T.s("end_hint"), 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, W)
+	txt(Vector2(0, 130), T.s("ending"), 16, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
+	txt(Vector2(0, 185), T.s("hard_title") if game.run.hard else T.s("end_title"), 33, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, W)
+	txt(Vector2(0, 230), T.s("end_tries") % game.run.games, 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, W)
+	if not game.run.hard:
+		txt(Vector2(0, 256), T.s("hard_open"), 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, W)
+	button(Rect2(W / 2 - 150, 300, 140, 28), T.s("new_hard"), "new_hard")
+	button(Rect2(W / 2 + 10, 300, 140, 28), T.s("new_normal"), "new_normal")
 	_draw_machine()
 
 func _draw_top() -> void:
 	var rs := game.run
-	txt(Vector2(BX, 30), "%s %d  ·  %s %d" % [T.s("game_n"), rs.games, T.s("upgrades_n"), rs.bought], 11, C_TEXT)
+	txt(Vector2(BX, 30), "%s%s %d  ·  %s %d" % ["[%s] " % T.s("hard") if rs.hard else "", T.s("game_n"), rs.games, T.s("upgrades_n"), rs.bought], 11, C_RED if rs.hard else C_TEXT)
 	txt(Vector2(448, 30), "%s  ● %d" % [T.s("coins"), rs.coins], 11, C_ACCENT)
 
 func _draw_board() -> void:
@@ -261,6 +269,10 @@ func _draw_intro() -> void:
 	var r := _panel()
 	txt(Vector2(r.position.x, r.position.y + 140), T.s("start_pos"), 16, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	txt(Vector2(r.position.x, r.position.y + 190), "%s %d" % [T.s("game_n"), game.run.games], 33, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	var el: Array = game.run.enemy_last
+	if not el.is_empty():
+		txt(Vector2(r.position.x, r.position.y + 236), T.s("enemy_up"), 16, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		txt(Vector2(r.position.x, r.position.y + 258), "%s %s → %s" % [Board.sq_name(el[0]), Pieces.name_of(el[1], T.lang), Pieces.name_of(el[2], T.lang)], 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 func _draw_result() -> void:
 	var r := _panel()

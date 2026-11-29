@@ -27,6 +27,8 @@ var result_win := false
 var result_reason := ""
 var shop_sel := -1           # 상점에서 고른 내 기물 칸
 var fuse := {}               # 합체 고르는 중: {"id", "core", "picks": [칸]}
+var tree_root := ""          # 상점 진화 트리의 맨 위 ("" = 고른 칸의 기물)
+var tree_node := ""          # 트리에서 누른 기물 ("" = 맨 위)
 var earned := 0              # 이번 판에 번 돈
 var tactics_seen := {}       # 이번 판에 이미 돈 준 전술
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
@@ -60,7 +62,7 @@ func _process(dt: float) -> void:
 			anim = {}
 	match state:
 		St.INTRO:
-			if state_t > 1.6:
+			if state_t > (3.2 if not run.enemy_last.is_empty() else 1.6):
 				go_state(St.PLAY)
 				powers.show(Monsters.on_start(board), 1)
 		St.THINK:
@@ -331,6 +333,8 @@ func use_power() -> void:
 
 # ---------- 버튼 ----------
 func press(id: String) -> void:
+	if id == "noop":
+		return
 	fx.emit("sfx", {"k": "click"})
 	if id == "lang":
 		T.lang = 1 - T.lang
@@ -338,6 +342,8 @@ func press(id: String) -> void:
 	match state:
 		St.BOOT:
 			if engine.available() or state_t > 8.0:
+				if id == "new_hard" and hard_unlocked():
+					run.set_hard()
 				start_stage()
 		St.PLAY:
 			match id:
@@ -346,6 +352,7 @@ func press(id: String) -> void:
 				"power": use_power()
 		St.RESULT:
 			if result_win:
+				Save.set_flag("hard_cleared" if run.hard else "cleared")
 				go_state(St.END)
 			else:
 				run.lose()
@@ -353,8 +360,15 @@ func press(id: String) -> void:
 		St.SHOP:
 			_shop_press(id)
 		St.END:
-			run = RunState.new(rng.randi())
-			start_stage()
+			if id == "new_hard" or id == "new_normal":
+				run = RunState.new(rng.randi())
+				if id == "new_hard":
+					run.set_hard()
+				start_stage()
+
+## 엔딩을 봤나 (= 하드 모드가 열림)
+func hard_unlocked() -> bool:
+	return Save.get_flag("cleared") or Save.get_flag("hard_cleared")
 
 # ---------- 상점 ----------
 func _open_shop() -> void:
@@ -374,13 +388,41 @@ func _shop_click(i: int) -> void:
 			picks.append(i)
 		return
 	shop_sel = i if run.army.has(i) else -1
+	tree_root = ""
+	tree_node = ""
 
 func _shop_press(id: String) -> void:
+	if id.begins_with("node:"):
+		var code := id.substr(5)
+		tree_node = code
+		# 처음 기물 (예: 폰 → 나이트) 은 접혀 있음 → 누르면 그 기물부터 나무를 다시 그림
+		if Pieces.tier(code) == 0 and code != tree_top():
+			tree_root = code
+		return
+	if id == "tree_back":
+		tree_root = ""
+		tree_node = ""
+		return
+	if id == "tree_close":
+		shop_sel = -1
+		tree_root = ""
+		tree_node = ""
+		return
 	if id.begins_with("up:") and shop_sel >= 0:
 		if run.buy(id.substr(3), shop_sel):
 			_bought(shop_sel)
 	elif id.begins_with("fuse:") and shop_sel >= 0:
 		fuse = {"id": id.substr(5), "core": shop_sel, "picks": []}
+		# 재료가 하나뿐인 칸은 미리 골라 둠 (같은 재료가 딱 필요한 만큼 있을 때)
+		for m in run.mats(fuse["id"]):
+			var have: Array[int] = []
+			for i in run.army:
+				if i != shop_sel and run.army[i] == m:
+					have.append(i)
+			if have.size() == run.mats(fuse["id"]).count(m):
+				for i in have:
+					if not i in fuse["picks"]:
+						fuse["picks"].append(i)
 	elif id == "fuse_ok" and not fuse.is_empty():
 		if run.fuse(fuse["id"], fuse["core"], fuse["picks"]):
 			var core: int = fuse["core"]
@@ -394,7 +436,15 @@ func _shop_press(id: String) -> void:
 		fuse = {}
 		start_stage()
 
+## 트리 맨 위 기물
+func tree_top() -> String:
+	if tree_root != "":
+		return tree_root
+	return run.army.get(shop_sel, "")
+
 func _bought(i: int) -> void:
+	tree_root = ""
+	tree_node = ""
 	board = Board.from_fen(run.start_fen())
 	fx.emit("sfx", {"k": "coin"})
 	fx.emit("glow", {"amt": 0.6})

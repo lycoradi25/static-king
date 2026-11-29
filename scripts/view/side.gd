@@ -114,67 +114,76 @@ static func shop(s: TvScreen) -> void:
 	var rs := g.run
 	var y := 66.0
 	s.txt(Vector2(X, y), T.s("shop"), 22, TvScreen.C_ACCENT)
-	y += 12
 	var sel := g.shop_sel
-	var tip := ""
 	if sel < 0 or not rs.army.has(sel):
-		s.para(Vector2(X, y + 12), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
+		s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
 	else:
-		var cur: String = rs.army[sel]
-		s._piece(Vector2(X - 4, y), cur.to_upper(), 0.55)
-		s.txt(Vector2(X + 24, y + 18), "%s  %s" % [Board.sq_name(sel), Pieces.name_of(cur, T.lang)], 11, TvScreen.C_TEXT)
-		y += 30
-		var ups := rs.upgrades_for(sel)
-		var fus := rs.fusions_for(cur)
-		if ups.is_empty() and fus.is_empty():
-			s.txt(Vector2(X, y + 12), T.s("no_up"), 11, TvScreen.C_DIM)
-			y += 20
-		if not ups.is_empty():
-			tip = rs.item_letter(ups[0])
-		elif not fus.is_empty():
-			tip = rs.item_letter(fus[0])
-		for id in ups:
-			var r := Rect2(X, y, WD, 38)
-			if _card(s, r, rs.item_letter(id), "● %d" % rs.price(id), "up:" + id, rs.can_buy(id, sel), _chain(rs, rs.item_letter(id))):
-				tip = rs.item_letter(id)
-			y += 41
-		for id in fus:
-			var to := rs.item_letter(id)
-			var have := _have_mats(rs, id, sel)
-			var r := Rect2(X, y, WD, 38)
-			var mt := T.s("mats") + " " + " + ".join(_names(rs.mats(id)))
-			if _card(s, r, to, T.s("fuse_pick"), "fuse:" + id, have, mt, true):
-				tip = to
-			y += 41
-		var used := rs.fusions_using(cur)
-		if not used.is_empty() and y < 380:
-			var names: Array[String] = []
-			for id in used:
-				names.append(Pieces.name_of(rs.item_letter(id), T.lang))
-			s.para(Vector2(X, y + 10), T.s("mat_for") + " " + ", ".join(names), 11, TvScreen.C_DIM, WD, 2)
+		TreeView.draw(s)
+		_node_side(s, y + 12)
+	_enemy_note(s)
 	s.button(Rect2(X, 414, 150, 22), T.s("try_again") + " ▶", "continue")
-	if tip != "":
-		_tooltip(s, tip)
 
-## 카드 하나. 돌려줌 = 마우스가 올라와 있나
-static func _card(s: TvScreen, r: Rect2, code: String, label: String, id: String, enabled: bool, sub: String, big := false) -> bool:
-	var hot := r.has_point(s.hover)
-	s.draw_rect(r, Color(0.05, 0.10, 0.08) if not hot else Color(0.09, 0.17, 0.13))
-	s.draw_rect(r, (TvScreen.C_RED if big else TvScreen.C_ACCENT) if enabled else TvScreen.C_DIM, false, 1.0)
-	s._piece(r.position + Vector2(-2, 2), code.to_upper(), 0.55)
-	s.txt(r.position + Vector2(28, 15), Pieces.name_of(code, T.lang), 11, TvScreen.C_TEXT)
-	s.para(r.position + Vector2(28, 30), sub, 11, TvScreen.C_DIM, r.size.x - 30, 1)
-	s.button(Rect2(r.end.x - 56, r.position.y + 3, 53, 16), label, id, enabled)
-	return hot
+## 트리에서 누른 기물: 설명 + 살 수 있으면 사기 버튼 / 합체면 재료 (하위 항목) / 멀면 가는 길
+static func _node_side(s: TvScreen, y: float) -> void:
+	var g := s.game
+	var rs := g.run
+	var top := g.tree_top()
+	var cur: String = rs.army[g.shop_sel]
+	var node := g.tree_node if g.tree_node != "" else top
+	var fus_id := rs.fusion_of(node)
+	var h := info(s, Vector2(X, y), node.to_upper(), {}, 200.0, WD, fus_id == "")
+	y += h + 4
+	var id := ""
+	if top == cur:
+		for c in rs.children(cur):
+			if c[0] == node:
+				id = c[1]
+	if node == cur:
+		s.txt(Vector2(X, y + 10), T.s("now_hint"), 11, TvScreen.C_DIM)
+		y += 16
+	elif id != "" and not id.begins_with("fuse_"):
+		s.button(Rect2(X, y, 120, 20), "%s ● %d" % [T.s("buy"), rs.price(id)], "up:" + id, rs.can_buy(id, g.shop_sel))
+		y += 26
+	elif fus_id == "":
+		var pth := rs.path_to(node)
+		s.para(Vector2(X, y + 10), T.s("first") + " " + " → ".join(_names(pth)), 11, TvScreen.C_DIM, WD, 3)
+	if fus_id != "":
+		_fusion_needs(s, fus_id, y, id != "")
 
-## 이 기물 다음 갈래 글: "→ 대포 → 박격포 → 핵폭탄 폰" (갈래가 여럿이면 "갈래 n")
-static func _chain(rs: RunState, code: String) -> String:
-	var br := rs.branches(code)
-	if br.is_empty():
-		return T.s("top")
-	if br.size() > 1:
-		return "%s %d" % [T.s("branches"), br.size()]
-	return "→ " + " → ".join(_names(br[0]))
+## 합체에 필요한 것 (하위 항목): 중심 + 재료마다 [가진 수 / 필요 수] 와 가는 길
+static func _fusion_needs(s: TvScreen, id: String, y: float, can_start: bool) -> void:
+	var g := s.game
+	var rs := g.run
+	s.txt(Vector2(X, y + 10), T.s("needs"), 11, TvScreen.C_RED)
+	y += 16
+	var core := rs.fuse_core(id)
+	var core_ok: bool = rs.army.get(g.shop_sel, "") == core
+	s.txt(Vector2(X, y + 10), ("✓ " if core_ok else "○ ") + T.s("core") + " " + Pieces.name_of(core, T.lang), 11, TvScreen.C_TEXT if core_ok else TvScreen.C_DIM)
+	y += 14
+	y += s.para(Vector2(X + 12, y + 10), " → ".join(_names(rs.path_to(core))), 11, TvScreen.C_DIM, WD - 12, 2) + 2
+	var mats := rs.mats(id)
+	var seen: Array[String] = []
+	for m in mats:
+		if m in seen:
+			continue
+		seen.append(m)
+		var need := mats.count(m)
+		var have := mini(need, rs.count_of(m, g.shop_sel))
+		s.txt(Vector2(X, y + 10), "%s %s %s  %d/%d" % ["✓" if have >= need else "○", T.s("sacrifice"), Pieces.name_of(m, T.lang), have, need], 11, TvScreen.C_TEXT if have >= need else TvScreen.C_DIM)
+		y += 14
+		y += s.para(Vector2(X + 12, y + 10), " → ".join(_names(rs.path_to(m))), 11, TvScreen.C_DIM, WD - 12, 2) + 2
+	if can_start:
+		var ok := _have_mats(rs, id, g.shop_sel)
+		s.button(Rect2(X, minf(y + 4, 384), 130, 20), "%s ● %d" % [T.s("fuse_pick"), rs.price(id)], "fuse:" + id, ok and rs.coins >= rs.price(id))
+
+## 하드 모드: 기계 강화 예고
+static func _enemy_note(s: TvScreen) -> void:
+	var rs := s.game.run
+	if not rs.hard or rs.enemy_next.is_empty():
+		return
+	var i: int = rs.enemy_next["sq"]
+	var t := T.s("enemy_next") % [int(rs.enemy_next["in"]), Board.sq_name(i), Pieces.name_of(rs.enemy[i], T.lang), Pieces.name_of(rs.item_letter(rs.enemy_next["id"]), T.lang)]
+	s.para(Vector2(X, 372), t, 11, TvScreen.C_RED, WD, 3)
 
 static func _names(codes: Array) -> Array[String]:
 	var out: Array[String] = []
@@ -189,26 +198,6 @@ static func _have_mats(rs: RunState, id: String, core: int) -> bool:
 		if i != core and rs.army[i] in need:
 			need.erase(rs.army[i])
 	return need.is_empty()
-
-## 판 위쪽 (기계 기물 쪽) 에 띄우는 설명: 왼쪽 = 이름 · 걸음 · 능력, 오른쪽 = 걸음 그림 · 진화 트리
-static func _tooltip(s: TvScreen, code: String) -> void:
-	var r := Rect2(52, 52, 376, 236)
-	s.draw_rect(r, Color(0.02, 0.04, 0.03, 0.95))
-	s.draw_rect(r, TvScreen.C_DIM, false, 1.0)
-	info(s, r.position + Vector2(10, 6), code.to_upper(), {}, 230.0, 176.0, false)
-	var x2 := r.position.x + 200
-	diagram(s, Vector2(x2, r.position.y + 10), code, [])
-	var y := r.position.y + 96
-	var br := s.game.run.branches(code)
-	if br.is_empty():
-		s.txt(Vector2(x2, y + 10), T.s("top"), 11, TvScreen.C_DIM)
-		return
-	s.txt(Vector2(x2, y + 10), T.s("tree"), 11, TvScreen.C_ACCENT)
-	y += 18
-	for path in br:
-		if y > r.end.y - 14:
-			break
-		y += s.para(Vector2(x2, y + 2), "→ " + " → ".join(_names(path)), 11, TvScreen.C_TEXT, r.end.x - x2 - 6, 2) + 1
 
 ## 합체 고르는 중
 static func _fuse_side(s: TvScreen) -> void:

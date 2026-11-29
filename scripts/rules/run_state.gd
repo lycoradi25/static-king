@@ -13,6 +13,12 @@ var coins := 0
 var army := {}                     # 칸 번호 (0 = a1) → 기물 이름 (소문자, 킹 빼고)
 var games := 1                     # 몇 번째 도전
 var bought := 0                    # 산 업그레이드 수 (값이 오름)
+## 하드 모드 (한 번 이긴 뒤 열림, 11-29 사용자 "스톡피쉬 한 번 이기는 것 까지를 엔딩으로, 그 다음 하드 모드"):
+## 기계 기물도 enemy_every 판 질 때마다 하나씩 강화 (2단계 걸음까지, 능력 괴물은 안 됨). 다음 강화는 미리 정해 두고 보여 줌.
+var hard := false
+var enemy := {}                    # 칸 → 기계 기물 이름 (소문자, 킹 빼고)
+var enemy_next := {}               # {"sq": 칸, "id": 업그레이드 id, "in": 남은 판 수}
+var enemy_last: Array = []         # 방금 강화한 것 [칸, 전 이름, 새 이름] (소개 화면용)
 var rng := RandomNumberGenerator.new()
 var _tree := ConfigFile.new()
 
@@ -25,6 +31,8 @@ func _init(seed_value: int = 1) -> void:
 		var p := b.sq[i]
 		if p != "" and Board.is_white(p) and p != "K":
 			army[i] = p.to_lower()
+		elif p != "" and not Board.is_white(p) and p != "k":
+			enemy[i] = p
 
 func cfg(key: String, def: Variant = 0) -> Variant:
 	return _tree.get_value("run", key, def)
@@ -37,8 +45,80 @@ func start_fen() -> String:
 			b.sq[i] = ""
 	for i in army:
 		b.sq[i] = str(army[i]).to_upper()
+	for i in enemy:
+		b.sq[i] = str(enemy[i])
 	b._fix_castle()
 	return b.to_fen()
+
+# ---------- 하드 모드: 기계 강화 ----------
+func set_hard() -> void:
+	hard = true
+	_plan_enemy()
+
+## 다음 기계 강화를 미리 정함 (시드 RNG → 같은 시드 = 같은 순서)
+func _plan_enemy() -> void:
+	var cands: Array = []
+	var keys := enemy.keys()
+	keys.sort()
+	for i in keys:
+		for id in next_of(enemy[i]):
+			if Pieces.tier(item_letter(id)) <= 2:
+				cands.append([i, id])
+	if cands.is_empty():
+		enemy_next = {}
+		return
+	var c: Array = cands[rng.randi_range(0, cands.size() - 1)]
+	enemy_next = {"sq": c[0], "id": c[1], "in": int(cfg("enemy_every", 2))}
+
+func _enemy_step() -> void:
+	enemy_last = []
+	if not hard or enemy_next.is_empty():
+		return
+	enemy_next["in"] = int(enemy_next["in"]) - 1
+	if int(enemy_next["in"]) > 0:
+		return
+	var i: int = enemy_next["sq"]
+	var to := item_letter(enemy_next["id"])
+	enemy_last = [i, enemy[i], to]
+	enemy[i] = to
+	_plan_enemy()
+
+## 이 기물까지 가는 길 (처음 기물부터): ["p", "lance"]. 못 찾으면 [code]
+func path_to(code: String) -> Array:
+	for base in ["p", "n", "b", "r", "q"]:
+		var pth := _find(base, code, [base])
+		if not pth.is_empty():
+			return pth
+	return [code]
+
+func _find(cur: String, goal: String, path: Array) -> Array:
+	if cur == goal:
+		return path
+	if path.size() > 6:
+		return []
+	for id in next_of(cur):
+		var to := item_letter(id)
+		var r := _find(to, goal, path + [to])
+		if not r.is_empty():
+			return r
+	return []
+
+## 이 기물에서 바로 갈 수 있는 기물들 (업그레이드 + 이 기물이 중심인 합체): [[이름, id], …]
+func children(code: String) -> Array:
+	var out: Array = []
+	for id in next_of(code):
+		out.append([item_letter(id), id])
+	for id in fusions_for(code):
+		out.append([item_letter(id), id])
+	return out
+
+## 군대에 이 기물이 몇 개 (except 칸 빼고)
+func count_of(code: String, except: int = -1) -> int:
+	var n := 0
+	for i in army:
+		if i != except and army[i] == code:
+			n += 1
+	return n
 
 # ---------- 업그레이드 ----------
 ## 이 칸 내 기물이 갈 수 있는 업그레이드 id 들
@@ -99,6 +179,13 @@ func mats(id: String) -> Array[String]:
 	for m in str(_tree.get_value(id, "mats", "")).split(",", false):
 		out.append(m.strip_edges())
 	return out
+
+## 이 큰 괴물을 만드는 합체 id ("" = 없음)
+func fusion_of(code: String) -> String:
+	for id in _tree.get_sections():
+		if id.begins_with("fuse_") and item_letter(id) == code:
+			return id
+	return ""
 
 func fuse_core(id: String) -> String:
 	return str(_tree.get_value(id, "core", ""))
@@ -162,6 +249,7 @@ func add(n: int) -> int:
 ## 지면: 산 것은 그대로, 다음 도전
 func lose() -> void:
 	games += 1
+	_enemy_step()
 
 ## 이번 판에 나올 수 있는 백 기물 이름 (엔진 설정용): 군대 + 판 중에 바뀌는 것 (영웅 → 아마존)
 func engine_codes() -> Array:
@@ -171,4 +259,7 @@ func engine_codes() -> Array:
 			out.append(army[i])
 	if "hero" in out and not "amazon" in out:
 		out.append("amazon")
+	for i in enemy:
+		if not enemy[i] in out:
+			out.append(enemy[i])
 	return out

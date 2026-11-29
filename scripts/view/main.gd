@@ -103,7 +103,14 @@ func _shot_flow() -> void:
 		if game.engine.available():
 			break
 		await get_tree().create_timer(0.05).timeout
+	if _args.has("unlock"):
+		Save.set_flag("cleared", true)
 	if scene != "boot":
+		if _args.has("hard"):
+			# --hard=4 = 하드 모드 + 4판 진 뒤 (기계 강화가 2번)
+			game.run.set_hard()
+			for k in int(_args["hard"]):
+				game.run.lose()
 		if _args.has("buy"):
 			# --buy=n_h@g1,q_a@d1
 			game.run.coins = 1000
@@ -131,6 +138,8 @@ func _shot_flow() -> void:
 			game._open_shop()
 		if _args.has("select"):
 			game.click_square(Board.name_to_sq(_args["select"]))
+		if _args.has("node"):
+			game.press("node:" + str(_args["node"]))
 		if _args.has("fuse"):
 			var fb := str(_args["fuse"]).split("@")
 			var fc := fb[1].split(":")
@@ -155,6 +164,7 @@ func _shot_flow() -> void:
 		match scene:
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
 			"intro": game.start_stage()
+			"end": game.go_state(Game.St.END)
 	await get_tree().create_timer(float(_args.get("wait", 1.5))).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
