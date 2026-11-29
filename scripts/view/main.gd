@@ -95,6 +95,8 @@ func _shot_flow() -> void:
 			break
 		await get_tree().create_timer(0.05).timeout
 	if scene != "boot":
+		if _args.has("army"):
+			game.run.take(str(_args["army"]))
 		if _args.has("buy"):
 			game.run.coins = 100
 			for id in str(_args["buy"]).split(","):
@@ -114,6 +116,7 @@ func _shot_flow() -> void:
 			game.click_square(Board.name_to_sq(_args["select"]))
 		match scene:
 			"shop": game._open_shop()
+			"pick": game._open_pick()
 			"keep": game.go_state(Game.St.KEEP)
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
 			"intro": game.start_stage()

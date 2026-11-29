@@ -1,11 +1,12 @@
 class_name Game
 extends Node
-## 흐름: 켜기 → 단계 소개 → 두기 (나 ↔ 기계) → 이김 (상점 → 다음 단계) / 짐 (남길 것 고르기 → 상점 → 1단계).
+## 흐름: 켜기 → 첫 기물 고르기 → 단계 소개 → 두기 (나 ↔ 기계) → 이김 (기물 고르기 → 상점 → 다음 단계)
+##       / 짐 (남길 것 고르기 → 기물 고르기 → 상점 → 1단계).
 ## 규칙 판단은 Board · RunState 에 묻는다. 여기는 순서 · 연출 신호만.
 
 signal fx(kind: String, data: Dictionary)   # shake · static · pop · sfx … (화면이 받음)
 
-enum St { BOOT, INTRO, PLAY, THINK, RESULT, KEEP, SHOP, END }
+enum St { BOOT, INTRO, PLAY, THINK, RESULT, KEEP, PICK, SHOP, END }
 
 var run: RunState
 var board: Board
@@ -25,6 +26,7 @@ var moves_used := 0
 var result_win := false
 var result_reason := ""
 var offers: Array[String] = []
+var picks: Array[String] = []   # 공짜로 고를 기물 묶음
 var bought: Array[String] = []
 var keep_pick: Array[String] = []
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
@@ -234,7 +236,7 @@ func press(id: String) -> void:
 	match state:
 		St.BOOT:
 			if engine.available() or state_t > 8.0:
-				start_stage()
+				_open_pick()
 		St.RESULT:
 			if result_win:
 				var bonus := run.on_win()
@@ -242,12 +244,12 @@ func press(id: String) -> void:
 				if run.finished():
 					go_state(St.END)
 				else:
-					_open_shop()
+					_open_pick()
 			else:
 				keep_pick.clear()
 				if run.owned().is_empty():
 					run.lose([])
-					_open_shop()
+					_open_pick()
 				else:
 					go_state(St.KEEP)
 		St.KEEP:
@@ -259,11 +261,22 @@ func press(id: String) -> void:
 					keep_pick.append(item)
 			elif id == "confirm":
 				run.lose(keep_pick)
-				_open_shop()
+				_open_pick()
+		St.PICK:
+			if id.begins_with("pick:"):
+				run.take(picks[int(id.substr(5))])
+				fx.emit("sfx", {"k": "coin"})
+				fx.emit("glow", {"amt": 0.5})
+				board = Board.from_fen(run.stage_fen(run.stage))
+				if run.coins > 0:
+					_open_shop()
+				else:
+					start_stage()
 		St.SHOP:
 			if id.begins_with("buy:"):
 				var item2 := id.substr(4)
 				if run.buy(item2):
+					board = Board.from_fen(run.stage_fen(run.stage))
 					bought.append(item2)
 					offers.erase(item2)
 					fx.emit("sfx", {"k": "coin"})
@@ -277,7 +290,13 @@ func press(id: String) -> void:
 			run = RunState.new(rng.randi())
 			start_stage()
 
+func _open_pick() -> void:
+	picks = run.pick_offers()
+	board = Board.from_fen(run.stage_fen(run.stage))
+	go_state(St.PICK)
+
 func _open_shop() -> void:
 	offers = run.roll_offers()
 	bought.clear()
+	board = Board.from_fen(run.stage_fen(run.stage))
 	go_state(St.SHOP)

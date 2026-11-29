@@ -22,7 +22,6 @@ const S := {
 	"dead_draw": ["메이트할 기물 없음 = 무승부 = 짐", "No mating material = draw = loss"],
 	"no_army": ["킹만 남음 = 이길 수 없음", "Only your king left = can't win"],
 	"repetition": ["같은 판 3번 = 무승부 = 짐", "Same position 3 times = draw = loss"],
-	"not_here": ["이 판엔 없음", "not on this board"],
 	"out_of_moves": ["수를 다 씀", "Out of moves"],
 	"shop": ["상점", "SHOP"],
 	"reroll": ["다시 뽑기", "Reroll"],
@@ -35,8 +34,13 @@ const S := {
 	"keep_n": ["남길 칸", "Slots"],
 	"confirm": ["확정", "Confirm"],
 	"nothing": ["남길 것 없음", "Nothing to keep"],
-	"extra": ["덤", "Extra"],
-	"extra_desc": ["빈칸에 하나 더", "One more piece"],
+	"pick_title": ["기물 하나 고르기", "Pick a piece"],
+	"pick_first": ["킹 혼자다. 첫 기물을 골라라", "Just a king. Pick your first piece"],
+	"pick_hint": ["공짜. 내 군대에 더해짐", "Free. Joins your army"],
+	"take": ["고르기", "Take"],
+	"new_piece": ["+ 기물", "+ Piece"],
+	"upgrade": ["업그레이드", "Upgrade"],
+	"only_king": ["킹 하나뿐", "Just the king"],
 	"army": ["내 군대", "My army"],
 	"end_title": ["기계가 꺼졌다", "THE MACHINE IS OFF"],
 	"end_hint": ["눌러서 처음부터", "Click to start over"],
@@ -68,7 +72,7 @@ const DESC := {
 	"f": ["포크면 하나 잡음", "Fork: snap one"],
 	"g": ["뒤 칸도 잡음", "Pierces behind"],
 	"w": ["판마다 두 번 1회", "Double move x1"],
-	"n": ["나이트", "Knight"], "b": ["비숍", "Bishop"], "r": ["룩", "Rook"], "q": ["퀸", "Queen"],
+	"n": ["L자로 뜀", "Jumps in an L"], "b": ["대각선", "Diagonals"], "r": ["가로 · 세로", "Straight lines"], "q": ["모든 방향", "Any direction"], "p": ["앞으로 한 칸", "One step forward"],
 }
 
 static func s(key: String) -> String:

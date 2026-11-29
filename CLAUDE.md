@@ -20,7 +20,7 @@
 ## 3. 폴더
 | 곳 | 무엇 |
 |---|---|
-| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · 요정 행마 · `pieces.gd` 기물표 · 엔진 변형 설정 · `run_state.gd` 돈 · 강화 · 단계 · `monsters.gd` 괴물 능력 (엔진은 모름) |
+| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · 요정 행마 · `pieces.gd` 기물표 · 엔진 변형 설정 · `run_state.gd` 내 군대 · 돈 · 상점 · 단계 (상대 배치 만들기) · `monsters.gd` 괴물 능력 (엔진은 모름) |
 | `scripts/engine/engine.gd` | Fairy-Stockfish 연결 (웹 = 브라우저 안 · PC/클라우드 = 따로 돌리는 프로그램) |
 | `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 · `game.gd` 흐름 · `text.gd` 글 · `sfx.gd` 소리 |
 | `shaders/` | `crt.gdshader` 브라운관 · `room.gdshader` 방 |
@@ -30,7 +30,7 @@
 
 ## 4. 규칙
 - 요정 기물 글자는 `pieces.gd parts()` 와 `variant_ini()` 가 꼭 같아야 한다 (엔진이 같은 규칙으로 둠).
-- 단계 배치를 바꾸면 스톡피시로 "이길 수 있는 배치" 인지 확인하고 `stages.cfg` 주석의 평가를 고친다. 폰은 1 · 8 줄에 못 둔다.
+- 상대 배치는 회차마다 `run_state.gd _make_black()` 이 만든다 (`stages.cfg` armies). 바꾸면 시험 "단계 판이 됨 (25 회차 × 8 단계)" 을 돌린다. 폰은 1 · 8 줄에 못 둔다.
 - 규칙은 결정적: 난수는 시드 받은 RNG 하나.
 - GDScript 타입을 적는다. 파일이 300줄을 넘으면 나눌 자리를 찾는다.
 - 이름 주의: `Engine` · `_set` · `_ready` 같은 고도 안 이름을 쓰지 않는다 (11-29 실수).
