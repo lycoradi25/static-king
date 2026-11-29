@@ -93,12 +93,9 @@ func _draw() -> void:
 			match game.state:
 				Game.St.INTRO: _draw_intro()
 				Game.St.RESULT: _draw_result()
-				Game.St.SHOP: _draw_shop()
-				Game.St.PICK: _draw_pick()
-				Game.St.KEEP: _draw_keep()
 	for p in pops:
 		var a: float = 1.0 - p["t"] / 1.2
-		txt(p["pos"] + Vector2(-30, -10 - p["t"] * 40.0), p["text"], 22, Color(C_ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 60)
+		txt(p["pos"] + Vector2(-80, -10 - p["t"] * 40.0), p["text"], 16, Color(C_ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 160)
 	if flash > 0.0:
 		draw_rect(Rect2(0, 0, W, H), Color(1, 0.3, 0.25, flash * 0.25))
 	button(Rect2(W - 44, H - 26, 36, 18), T.s("lang"), "lang")
@@ -120,7 +117,7 @@ func _draw_end() -> void:
 
 func _draw_top() -> void:
 	var rs := game.run
-	txt(Vector2(BX, 30), "%s %d/%d  ·  %s" % [T.s("stage"), rs.stage, rs.stage_count(), rs.stage_name(min(rs.stage, rs.stage_count()), T.lang)], 11, C_TEXT)
+	txt(Vector2(BX, 30), "%s %d  ·  %s %d" % [T.s("game_n"), rs.games, T.s("upgrades_n"), rs.bought], 11, C_TEXT)
 	txt(Vector2(448, 30), "%s  ● %d" % [T.s("coins"), rs.coins], 11, C_ACCENT)
 
 func _draw_board() -> void:
@@ -136,6 +133,8 @@ func _draw_board() -> void:
 		draw_rect(sq_rect(b.king_sq(b.white_to_move)), Color(1, 0.2, 0.15, 0.55))
 	if game.selected >= 0:
 		draw_rect(sq_rect(game.selected), Color(1.0, 0.9, 0.4, 0.45))
+	if game.state == Game.St.SHOP and game.shop_sel >= 0:
+		draw_rect(sq_rect(game.shop_sel), Color(1.0, 0.9, 0.4, 0.45))
 		for m in game.targets:
 			var t := Board.name_to_sq(m.substr(2, 2))
 			if b.sq[t] != "":
@@ -187,6 +186,9 @@ func _draw_eval() -> void:
 func _draw_side() -> void:
 	var x := 448.0
 	var y := 70.0
+	if game.state == Game.St.SHOP:
+		_draw_shop_side(x, y)
+		return
 	var st := T.s("your_move") if game.state == Game.St.PLAY else ""
 	var col := C_TEXT
 	if game.state == Game.St.THINK:
@@ -194,18 +196,48 @@ func _draw_side() -> void:
 		col = C_RED
 	txt(Vector2(x, y), st, 22, col)
 	y += 30
-	txt(Vector2(x, y), "%s %d" % [T.s("moves_left"), game.moves_left()], 11, C_DIM)
-	y += 30
-	txt(Vector2(x, y), T.s("army"), 11, C_ACCENT)
-	y += 6
-	var rs := game.run
-	y += 4
-	if rs.army.is_empty():
-		txt(Vector2(x, y + 16), T.s("only_king"), 11, C_DIM)
-	for k in rs.army.size():
-		_piece(Vector2(x + (k % 5) * 34, y + (k / 5) * 36), rs.army[k].to_upper(), 0.7)
+	txt(Vector2(x, y), "%s %d  ·  %s ● %d" % [T.s("moves_left"), game.moves_used, T.s("earned"), game.earned], 11, C_DIM)
+	y += 28
+	var k := 0
+	for line in T.s("pays").split("\n"):
+		txt(Vector2(x, y + k * 16), line, 11, C_DIM)
+		k += 1
+	if game.state == Game.St.PLAY:
+		button(Rect2(x, 400, 90, 22), T.s("resign"), "resign")
 	if game.engine_note != "":
-		txt(Vector2(x, 420), game.engine_note, 11, C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
+		txt(Vector2(x, 380), game.engine_note, 11, C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
+
+## 상점: 고른 내 기물의 업그레이드
+func _draw_shop_side(x: float, y: float) -> void:
+	var rs := game.run
+	txt(Vector2(x, y), T.s("shop"), 22, C_ACCENT)
+	y += 26
+	var sel := game.shop_sel
+	if sel < 0:
+		var k := 0
+		for line in T.s("shop_hint").split("\n"):
+			txt(Vector2(x, y + k * 16), line, 11, C_DIM)
+			k += 1
+	else:
+		var cur: String = rs.army[sel]
+		_piece(Vector2(x, y - 6), cur.to_upper(), 0.7)
+		txt(Vector2(x + 38, y + 16), "%s  %s" % [Board.sq_name(sel), Pieces.name_of(cur, T.lang)], 11, C_TEXT)
+		y += 40
+		var ups := rs.upgrades_for(sel)
+		if ups.is_empty():
+			txt(Vector2(x, y + 12), T.s("no_up"), 11, C_DIM)
+		for id in ups:
+			var to := rs.item_letter(id)
+			var r := Rect2(x, y, 176, 64)
+			var can := rs.can_buy(id, sel)
+			draw_rect(r, Color(0.05, 0.10, 0.08))
+			draw_rect(r, C_ACCENT if can else C_DIM, false, 1.0)
+			_piece(r.position + Vector2(2, 2), to.to_upper(), 0.7)
+			txt(r.position + Vector2(40, 18), Pieces.name_of(to, T.lang), 11, C_TEXT)
+			txt(r.position + Vector2(40, 34), T.desc(to), 9, C_DIM)
+			button(Rect2(r.position.x + 40, r.position.y + 40, 70, 18), "● %d" % rs.price(id), "up:" + id, can)
+			y += 70
+	button(Rect2(x, 400, 150, 24), T.s("try_again") + " ▶", "continue")
 
 func _draw_machine() -> void:
 	var s := game.machine_line.substr(0, int(game.machine_shown))
@@ -219,79 +251,14 @@ func _panel() -> Rect2:
 
 func _draw_intro() -> void:
 	var r := _panel()
-	txt(Vector2(r.position.x, r.position.y + 140), "%s %d" % [T.s("stage"), game.run.stage], 22, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	txt(Vector2(r.position.x, r.position.y + 190), game.run.stage_name(game.run.stage, T.lang), 33, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	txt(Vector2(r.position.x, r.position.y + 140), T.s("start_pos"), 16, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	txt(Vector2(r.position.x, r.position.y + 190), "%s %d" % [T.s("game_n"), game.run.games], 33, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 func _draw_result() -> void:
 	var r := _panel()
 	txt(Vector2(r.position.x, r.position.y + 130), T.s("win") if game.result_win else T.s("lose"), 44, C_ACCENT if game.result_win else C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if not game.result_win:
 		txt(Vector2(r.position.x, r.position.y + 170), T.s(game.result_reason), 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	txt(Vector2(r.position.x, r.position.y + 200), "%s  ● %d" % [T.s("earned"), game.earned], 16, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	button(Rect2(r.get_center().x - 60, r.position.y + 230, 120, 28), T.s("continue"), "next")
 
-## 물건 카드 하나 (상점 · 고르기 같이 씀). letters = 기물 묶음, from = 업그레이드 전 글자
-func _card(cr: Rect2, letters: String, from: String, hot: bool, tag: String) -> void:
-	draw_rect(cr, Color(0.05, 0.10, 0.08))
-	draw_rect(cr, C_ACCENT if hot else C_DIM, false, 1.0)
-	var letter := letters.substr(0, 1)
-	var cw := cr.size.x
-	if from != "":
-		_piece(cr.position + Vector2(4, 8), from.to_upper(), 0.7)
-		txt(cr.position + Vector2(40, 34), "→", 11, C_DIM)
-		_piece(cr.position + Vector2(52, 2), letter.to_upper(), 1.0)
-	else:
-		_piece(cr.position + Vector2(28, 2), letter.to_upper(), 1.0)
-		if letters.length() > 1:
-			txt(cr.position + Vector2(70, 40), "×%d" % letters.length(), 13, C_ACCENT)
-	txt(cr.position + Vector2(0, 66), tag, 11, C_ACCENT if from != "" else C_DIM, HORIZONTAL_ALIGNMENT_CENTER, cw)
-	txt(cr.position + Vector2(0, 92), Pieces.name_of(letter, T.lang), 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, cw)
-	txt(cr.position + Vector2(0, 112), T.desc(letter), 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, cw)
-
-func _draw_pick() -> void:
-	var r := _panel()
-	var rs := game.run
-	var first := not rs.has_mater()
-	txt(Vector2(r.position.x, r.position.y + 28), T.s("pick_first") if first else T.s("pick_title"), 22 if not first else 16, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	txt(Vector2(r.position.x, r.position.y + 48), T.s("pick_hint"), 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	var cw := 104.0
-	var gap := (r.size.x - cw * 3) / 4.0
-	for k in mini(game.picks.size(), 3):
-		var cr := Rect2(r.position.x + gap + k * (cw + gap), r.position.y + 66, cw, 196)
-		_card(cr, game.picks[k], "", true, T.s("new_piece"))
-		button(Rect2(cr.position.x + 10, cr.end.y - 34, cw - 20, 24), T.s("take"), "pick:%d" % k)
-
-func _draw_shop() -> void:
-	var r := _panel()
-	var rs := game.run
-	txt(Vector2(r.position.x, r.position.y + 28), T.s("shop"), 22, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	var cw := 104.0
-	var gap := (r.size.x - cw * 3) / 4.0
-	var items: Array = game.offers + game.bought
-	for k in mini(items.size(), 3):
-		var id: String = items[k]
-		var cr := Rect2(r.position.x + gap + k * (cw + gap), r.position.y + 48, cw, 196)
-		var sold := id in game.bought
-		var can := not sold and rs.can_buy(id)
-		var letters := rs.item_letter(id).repeat(rs.item_count(id))
-		_card(cr, letters, rs.item_from(id), can, T.s("upgrade") if rs.item_from(id) != "" else T.s("new_piece"))
-		var lab := T.s("sold") if sold else ("● %d" % rs.price(id))
-		button(Rect2(cr.position.x + 10, cr.end.y - 34, cw - 20, 24), lab, "buy:" + id, can)
-	button(Rect2(r.position.x + 30, r.end.y - 44, 130, 26), "%s ● %d" % [T.s("reroll"), rs.reroll_price()], "reroll", rs.coins >= rs.reroll_price())
-	button(Rect2(r.end.x - 160, r.end.y - 44, 130, 26), T.s("continue") + " ▶", "continue")
-
-func _draw_keep() -> void:
-	var r := _panel()
-	var rs := game.run
-	txt(Vector2(r.position.x, r.position.y + 28), T.s("keep_title"), 22, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	txt(Vector2(r.position.x, r.position.y + 48), "%s  %d / %d  ·  %s" % [T.s("keep_n"), game.keep_pick.size(), rs.keep_slots(), T.s("keep_hint")], 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	var items := rs.owned()
-	for k in items.size():
-		var cr := Rect2(r.position.x + 12 + (k % 5) * 70, r.position.y + 62 + (k / 5) * 82, 64, 76)
-		var on: bool = items[k] in game.keep_pick
-		draw_rect(cr, Color(0.12, 0.22, 0.15) if on else Color(0.05, 0.10, 0.08))
-		draw_rect(cr, C_ACCENT if on else C_DIM, false, 2.0 if on else 1.0)
-		var letter := rs.owned_letter(items[k])
-		_piece(cr.position + Vector2(14, 4), letter.to_upper(), 0.8)
-		txt(cr.position + Vector2(0, 66), Pieces.name_of(letter, T.lang), 9, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x)
-		_buttons.append([cr, "keep:" + items[k]])
-	button(Rect2(r.get_center().x - 60, r.end.y - 44, 120, 26), T.s("confirm"), "confirm")

@@ -13,6 +13,7 @@ func check(name: String, ok: bool, detail: String = "") -> void:
 func _init() -> void:
 	_rules()
 	_monsters()
+	_tactics()
 	_run_state()
 	await _engine()
 	print("RESULT ", "OK" if fails == 0 else "%d FAIL" % fails)
@@ -60,60 +61,69 @@ func _monsters() -> void:
 	var b5 := Board.from_fen("4k3/8/8/8/8/8/8/2W1K1F1 w - - 0 1")
 	check("엔진 판 = 괴물을 요정 기물로", b5.to_engine_fen().begins_with("4k3/8/8/8/8/8/8/2A1K1I1"), b5.to_engine_fen())
 	var rs := RunState.new(3)
-	rs.coins = 200
-	rs.take("n")
-	check("나이트 → 나이트라이더 → 갈래 기수", rs.buy("n_i") and rs.buy("i_f") and rs.army == ["f"])
-	rs.take("q")
-	check("퀸 → 아마존 → 검은 여왕", rs.buy("q_a") and rs.buy("a_w") and rs.army == ["f", "w"])
+	rs.coins = 1000
+	var g1 := Board.name_to_sq("g1")
+	check("나이트 → 나이트라이더 → 갈래 기수", rs.buy("n_i", g1) and rs.buy("i_f", g1) and rs.army[g1] == "f")
+	var d1 := Board.name_to_sq("d1")
+	check("퀸 → 아마존 → 검은 여왕", rs.buy("q_a", d1) and rs.buy("a_w", d1) and rs.army[d1] == "w")
+
+func _tactics() -> void:
+	var pay := {"check": 1, "fork": 3, "discover": 3, "discover_check": 5}
+	# 나이트 포크: e5 → c6? 아니고 d5→c7 이 킹 e8 · 룩 a8 을 같이 노림
+	var b := Board.from_fen("r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1")
+	var before := b.copy()
+	b.play("d5c7")
+	var got := Tactics.after_move(before, b, "d5c7", pay, {})
+	var kinds := got.map(func(t: Array) -> String: return t[0])
+	check("포크 + 체크 찾음", "fork" in kinds and "check" in kinds, str(got))
+	var seen := {}
+	Tactics.after_move(before, b, "d5c7", pay, seen)
+	check("같은 포크는 한 번만", Tactics.after_move(before, b, "d5c7", pay, seen).filter(func(t: Array) -> bool: return t[0] == "fork").is_empty())
+	# 디스커버드: 비숍 b2 앞 나이트 c3 이 비켜서 h8 룩을 노림
+	var b2 := Board.from_fen("k6r/8/8/8/8/2N5/1B6/K7 w - - 0 1")
+	var bf2 := b2.copy()
+	b2.play("c3b5")
+	var g2 := Tactics.after_move(bf2, b2, "c3b5", pay, {})
+	check("디스커버드 어택 찾음", g2.any(func(t: Array) -> bool: return t[0] == "discover"), str(g2))
+	# 디스커버드 체크: 룩 e1 앞 나이트 e4 가 비킴 → 킹 e8
+	var b3 := Board.from_fen("4k3/8/8/8/4N3/8/8/K3R3 w - - 0 1")
+	var bf3 := b3.copy()
+	b3.play("e4c5")
+	var g3 := Tactics.after_move(bf3, b3, "e4c5", pay, {})
+	check("디스커버드 체크 찾음", g3.any(func(t: Array) -> bool: return t[0] == "disc_check"), str(g3))
+	# 아무 일 없는 수
+	var b4 := Board.from_fen(RunState.START)
+	var bf4 := b4.copy()
+	b4.play("e2e4")
+	check("평범한 수 = 돈 없음", Tactics.after_move(bf4, b4, "e2e4", pay, {}).is_empty(), str(Tactics.after_move(bf4, b4, "e2e4", pay, {})))
 
 func _run_state() -> void:
 	var rs := RunState.new(7)
-	check("단계 8개", rs.stage_count() == 8)
-	check("처음 = 킹 하나", rs.army.is_empty() and Board.from_fen(rs.stage_fen(1)).sq.count("K") == 1)
-	check("첫 고르기 = 메이트할 수 있는 기물", rs.pick_offers() == ["r", "q", "c"], str(rs.pick_offers()))
-	rs.take("r")
-	var po := rs.pick_offers()
-	check("다음 고르기 = 3개, 서로 다름", po.size() == 3 and po[0] != po[1] and po[1] != po[2] and po[0] != po[2], str(po))
-	# 여러 회차 · 여러 군대에서 모든 단계 판이 말이 됨
-	var ok := true
-	var why := ""
-	for sd in 25:
-		var r := RunState.new(sd)
-		r.take("rnbqpp".substr(0, sd % 7))
-		r.take("pppppppnbr".substr(0, sd % 11))
-		for s in range(1, 9):
-			var b := Board.from_fen(r.stage_fen(s))
-			var good := b.king_sq(true) == 4 and b.king_sq(false) >= 56 and b.white_to_move and not b.in_check() \
-				and not b.legal_moves().is_empty() and not b.copy().attacked(b.king_sq(false), true)
-			for i in 64:
-				if b.sq[i].to_lower() == "p" and (i < 8 or i >= 56):
-					good = false
-			if not good:
-				ok = false
-				why = "%d %d %s" % [sd, s, r.stage_fen(s)]
-	check("단계 판이 됨 (25 회차 × 8 단계)", ok, why)
-	var a1 := RunState.new(11)
-	var f1 := a1.stage_fen(3)
-	check("같은 회차 = 같은 판", f1 == a1.stage_fen(3))
-	a1.lose([])
-	check("지면 상대 배치가 바뀜", f1 != a1.stage_fen(3) or a1.stage_fen(4) != RunState.new(11).stage_fen(4))
-	check("8단계 = 흑 처음 배치", RunState.new(5).stage_fen(8).begins_with("rnbqkbnr/pppppppp/8/8/8/8/8/"))
-	var c := RunState.new(4)
-	c.take("n")
-	check("상점 = 기물 2 + 업그레이드 1", c.roll_offers().size() == 3 and not c.is_piece(c.roll_offers()[2]))
-	c.coins = 100
-	check("가진 기물만 업그레이드", not c.buy("b_m") and c.buy("n_h") and c.army == ["h"])
-	check("기물 사기 (폰 2개)", c.buy("pc_p") and c.army == ["h", "p", "p"])
-	check("남길 칸 처음 1", c.keep_slots() == 1)
-	c.best = 3
-	check("3단계 깨면 2칸", c.keep_slots() == 2)
-	c.lose(["a:0", "a:2"])
-	check("지면 고른 것만 남음", c.army == ["h", "p"] and c.stage == 1)
-	var x := RunState.new(5)
-	x.take("r")
-	var y := RunState.new(5)
-	y.take("r")
-	check("상점 = 시드가 같으면 같음", x.roll_offers() == y.roll_offers())
+	check("처음 = 처음 배치 그대로", rs.start_fen() == RunState.START, rs.start_fen())
+	check("군대 15개", rs.army.size() == 15)
+	var g1 := Board.name_to_sq("g1")
+	var a2 := Board.name_to_sq("a2")
+	check("g1 나이트 업그레이드 = 나이트라이더 · 아크비숍", rs.upgrades_for(g1) == ["n_i", "n_h"], str(rs.upgrades_for(g1)))
+	check("돈 없으면 못 삼", not rs.buy("n_h", g1))
+	rs.coins = 100
+	var p1 := rs.price("n_h")
+	check("g1 나이트 → 아크비숍", rs.buy("n_h", g1) and rs.army[g1] == "h")
+	check("b1 나이트는 그대로", rs.army[Board.name_to_sq("b1")] == "n")
+	check("값이 오름 (산 수만큼)", rs.price("n_h") > p1, "%d → %d" % [p1, rs.price("n_h")])
+	check("폰 → 나이트", rs.buy("p_n", a2) and rs.army[a2] == "n")
+	check("다른 기물 업그레이드는 안 됨", not rs.buy("q_a", g1))
+	var f := Board.from_fen(rs.start_fen())
+	check("판 = g1 아크비숍 · a2 나이트", f.sq[g1] == "H" and f.sq[a2] == "N", rs.start_fen())
+	var c := rs.coins
+	rs.lose()
+	check("지면 산 것 · 돈 그대로, 도전 +1", rs.army[g1] == "h" and rs.coins == c and rs.games == 2)
+	var x := RunState.new(1)
+	x.coins = 1000
+	var total := 0
+	for i in 8:
+		total += x.price("n_i")
+		x.bought += 1
+	check("8번 사면 값이 크게 오름", x.price("n_i") >= 6 * 6, str(x.price("n_i")))
 
 func _engine() -> void:
 	var e := FishEngine.new()
@@ -140,9 +150,7 @@ func _engine() -> void:
 	check("엔진이 아마존 걸음을 앎 (메이트 수)", not res.is_empty() and res[0][2] > 0, str(res))
 	# 흑 차례: 둔 수가 우리 규칙에서도 합법
 	res.clear()
-	var rs8 := RunState.new(1)
-	rs8.take("rnbqbnrpppppppp")
-	var fen := rs8.stage_fen(8)
+	var fen := RunState.START
 	var b := Board.from_fen(fen)
 	b.play("e2e4")
 	e.think(b.to_fen())

@@ -1,6 +1,6 @@
 extends Node2D
 ## 시작점: 방 (Room) + TV 화면 (SubViewport 속 TvScreen) + 흐름 (Game) + 효과음 (Sfx) 을 잇는다.
-## 시험용 실행 인자 (디버그 빌드만): -- --shot=out/a.png --wait=3 --scene=play|shop|keep|result|boot --moves=e2e4,...
+## 시험용 실행 인자 (디버그 빌드만): -- --shot=out/a.png --wait=3 --scene=play|shop|result|intro|boot --buy=n_h@g1 --select=g1 --moves=e2e4,...
 
 var room: Room
 var vp: SubViewport
@@ -43,7 +43,7 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	room.coins = game.run.coins
-	room.note = ("기계를 이겨라\n%d / %d" if T.lang == 0 else "BEAT IT\n%d / %d") % [mini(game.run.stage, game.run.stage_count()), game.run.stage_count()]
+	room.note = ("기계를 이겨라\n도전 %d" if T.lang == 0 else "BEAT IT\nTRY %d") % game.run.games
 
 func _make_dust(layer: CanvasLayer) -> void:
 	dust = CPUParticles2D.new()
@@ -95,15 +95,13 @@ func _shot_flow() -> void:
 			break
 		await get_tree().create_timer(0.05).timeout
 	if scene != "boot":
-		if _args.has("army"):
-			game.run.take(str(_args["army"]))
 		if _args.has("buy"):
-			game.run.coins = 100
-			for id in str(_args["buy"]).split(","):
-				game.run.buy(id)
-			game.run.coins = int(_args.get("coins", 23))
-		if _args.has("stage"):
-			game.run.stage = int(_args["stage"])
+			# --buy=n_h@g1,q_a@d1
+			game.run.coins = 1000
+			for pair in str(_args["buy"]).split(","):
+				var bits := pair.split("@")
+				game.run.buy(bits[0], Board.name_to_sq(bits[1]))
+		game.run.coins = int(_args.get("coins", 23))
 		game.start_stage()
 		game.state = Game.St.PLAY
 		for m in str(_args.get("moves", "")).split(",", false):
@@ -112,12 +110,11 @@ func _shot_flow() -> void:
 				if game.state != Game.St.THINK:
 					break
 				await get_tree().create_timer(0.05).timeout
+		if scene == "shop":
+			game._open_shop()
 		if _args.has("select"):
 			game.click_square(Board.name_to_sq(_args["select"]))
 		match scene:
-			"shop": game._open_shop()
-			"pick": game._open_pick()
-			"keep": game.go_state(Game.St.KEEP)
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
 			"intro": game.start_stage()
 	await get_tree().create_timer(float(_args.get("wait", 1.5))).timeout

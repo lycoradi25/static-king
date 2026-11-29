@@ -1,12 +1,11 @@
 class_name Game
 extends Node
-## 흐름: 켜기 → 첫 기물 고르기 → 단계 소개 → 두기 (나 ↔ 기계) → 이김 (기물 고르기 → 상점 → 다음 단계)
-##       / 짐 (남길 것 고르기 → 기물 고르기 → 상점 → 1단계).
+## 흐름: 켜기 → 도전 소개 → 두기 (16 대 16, 나 ↔ 기계) → 짐 (상점에서 내 기물 업그레이드 → 다시 도전) / 이김 (끝).
 ## 규칙 판단은 Board · RunState 에 묻는다. 여기는 순서 · 연출 신호만.
 
 signal fx(kind: String, data: Dictionary)   # shake · static · pop · sfx … (화면이 받음)
 
-enum St { BOOT, INTRO, PLAY, THINK, RESULT, KEEP, PICK, SHOP, END }
+enum St { BOOT, INTRO, PLAY, THINK, RESULT, SHOP, END }
 
 var run: RunState
 var board: Board
@@ -25,13 +24,12 @@ var machine_shown := 0.0     # 글자 타자 효과
 var moves_used := 0
 var result_win := false
 var result_reason := ""
-var offers: Array[String] = []
-var picks: Array[String] = []   # 공짜로 고를 기물 묶음
-var bought: Array[String] = []
-var keep_pick: Array[String] = []
+var shop_sel := -1           # 상점에서 고른 내 기물 칸
+var earned := 0              # 이번 판에 번 돈
+var tactics_seen := {}       # 이번 판에 이미 돈 준 전술
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
 var engine_note := ""
-var queen_charge := 1        # 검은 여왕 두 번 두기 (단계마다 1)
+var queen_charge := 1        # 검은 여왕 두 번 두기 (판마다 1)
 var seen := {}               # 같은 판 몇 번 나왔나 (세 번 = 무승부)
 
 func _ready() -> void:
@@ -41,7 +39,7 @@ func _ready() -> void:
 	add_child(engine)
 	engine.best_move.connect(_on_engine_move)
 	engine.start()
-	board = Board.from_fen(run.stage_fen(1))
+	board = Board.from_fen(run.start_fen())
 	say("boot")
 
 func say(kind: String) -> void:
@@ -74,13 +72,15 @@ func go_state(s: St) -> void:
 
 # ---------- 단계 ----------
 func start_stage() -> void:
-	board = Board.from_fen(run.stage_fen(run.stage))
+	board = Board.from_fen(run.start_fen())
 	selected = -1
 	targets.clear()
 	last_move = ""
 	moves_used = 0
+	earned = 0
 	queen_charge = 1
 	seen.clear()
+	tactics_seen.clear()
 	eval_target = 0.0
 	eval_mate = 0
 	say("start")
@@ -88,11 +88,12 @@ func start_stage() -> void:
 	fx.emit("sfx", {"k": "static"})
 	go_state(St.INTRO)
 
-func moves_left() -> int:
-	return int(run.stage_value(run.stage, "moves", 60)) - moves_used
-
 # ---------- 내 수 ----------
 func click_square(i: int) -> void:
+	if state == St.SHOP:
+		shop_sel = i if run.army.has(i) else -1
+		fx.emit("sfx", {"k": "click"})
+		return
 	if state != St.PLAY:
 		return
 	var p := board.sq[i]
@@ -114,6 +115,7 @@ func _do_move(m: String, mine: bool) -> void:
 	var from := Board.name_to_sq(m.substr(0, 2))
 	var to := Board.name_to_sq(m.substr(2, 2))
 	var cap := board.captured_by(m)
+	var before := board.copy()
 	anim = {"from": from, "to": to, "p": board.sq[from], "t": 0.0}
 	board.play(m)
 	last_move = m
@@ -124,6 +126,7 @@ func _do_move(m: String, mine: bool) -> void:
 		fx.emit("sfx", {"k": "capture"})
 		if mine:
 			var v := run.on_capture(cap)
+			earned += v
 			fx.emit("pop", {"sq": to, "text": "+%d" % v})
 			fx.emit("sfx", {"k": "coin", "delay": 0.12})
 			if rng.randf() < 0.5:
@@ -136,9 +139,13 @@ func _do_move(m: String, mine: bool) -> void:
 	if mine:
 		moves_used += 1
 		_monsters(m, cap != "")
+		_tactics(before, m)
+		var every := int(run.cfg("survive_every", 10))
+		if every > 0 and moves_used % every == 0:
+			_pay(-1, T.s("survive"), int(run.cfg("survive_bonus", 2)))
 	# 검은 여왕: 단계마다 한 번, 상대가 체크가 아니면 한 번 더 둠
 	if mine and board.sq[to].to_lower() == "w" and queen_charge > 0 and not board.in_check() \
-			and not board.legal_moves().is_empty() and moves_left() > 0:
+			and not board.legal_moves().is_empty():
 		queen_charge -= 1
 		board.white_to_move = true
 		board.ep = -1
@@ -153,6 +160,7 @@ func _monsters(m: String, was_capture: bool) -> void:
 	var hits := Monsters.after_move(board, m, was_capture)
 	for h in hits:
 		var v := run.on_capture(h[1])
+		earned += v
 		var label := T.s("fork") if board.sq[Board.name_to_sq(m.substr(2, 2))].to_lower() == "f" else T.s("pierce")
 		fx.emit("pop", {"sq": h[0], "text": "%s +%d" % [label, v]})
 		fx.emit("shake", {"amt": 12.0})
@@ -161,6 +169,20 @@ func _monsters(m: String, was_capture: bool) -> void:
 		fx.emit("sfx", {"k": "coin", "delay": 0.3})
 	if not hits.is_empty():
 		say("losing")
+
+## 전술 돈 (체크 · 포크 · 디스커버드)
+func _tactics(before: Board, m: String) -> void:
+	var pay := {"check": run.cfg("check", 1), "fork": run.cfg("fork", 3), "discover": run.cfg("discover", 3), "discover_check": run.cfg("discover_check", 5)}
+	var k := 0
+	for t in Tactics.after_move(before, board, m, pay, tactics_seen):
+		_pay(t[2], T.s(t[0]), t[1], 0.12 * k)
+		k += 1
+
+func _pay(sq_i: int, label: String, n: int, delay: float = 0.0) -> void:
+	run.add(n)
+	earned += n
+	fx.emit("pop", {"sq": sq_i, "text": "%s +%d" % [label, n], "delay": delay})
+	fx.emit("sfx", {"k": "coin", "delay": 0.15 + delay})
 
 func _after_move(mine: bool) -> void:
 	if board.is_mate():
@@ -182,9 +204,6 @@ func _after_move(mine: bool) -> void:
 		_finish(false, "repetition")
 		return
 	if mine:
-		if moves_left() <= 0:
-			_finish(false, "out_of_moves")
-			return
 		go_state(St.THINK)
 		engine.think(board.to_engine_fen())
 	else:
@@ -220,7 +239,7 @@ func _finish(white_won: bool, reason: String) -> void:
 	if white_won:
 		fx.emit("sfx", {"k": "win"})
 		fx.emit("glow", {"amt": 1.0})
-		say("win" if run.stage < run.stage_count() else "end")
+		say("end")
 	else:
 		fx.emit("sfx", {"k": "lose"})
 		fx.emit("static", {"amt": 1.0})
@@ -236,67 +255,31 @@ func press(id: String) -> void:
 	match state:
 		St.BOOT:
 			if engine.available() or state_t > 8.0:
-				_open_pick()
+				start_stage()
+		St.PLAY:
+			if id == "resign":
+				_finish(false, "resigned")
 		St.RESULT:
 			if result_win:
-				var bonus := run.on_win()
-				fx.emit("pop", {"sq": -1, "text": "+%d" % bonus})
-				if run.finished():
-					go_state(St.END)
-				else:
-					_open_pick()
+				go_state(St.END)
 			else:
-				keep_pick.clear()
-				if run.owned().is_empty():
-					run.lose([])
-					_open_pick()
-				else:
-					go_state(St.KEEP)
-		St.KEEP:
-			if id.begins_with("keep:"):
-				var item := id.substr(5)
-				if item in keep_pick:
-					keep_pick.erase(item)
-				elif keep_pick.size() < run.keep_slots():
-					keep_pick.append(item)
-			elif id == "confirm":
-				run.lose(keep_pick)
-				_open_pick()
-		St.PICK:
-			if id.begins_with("pick:"):
-				run.take(picks[int(id.substr(5))])
-				fx.emit("sfx", {"k": "coin"})
-				fx.emit("glow", {"amt": 0.5})
-				board = Board.from_fen(run.stage_fen(run.stage))
-				if run.coins > 0:
-					_open_shop()
-				else:
-					start_stage()
+				run.lose()
+				_open_shop()
 		St.SHOP:
-			if id.begins_with("buy:"):
-				var item2 := id.substr(4)
-				if run.buy(item2):
-					board = Board.from_fen(run.stage_fen(run.stage))
-					bought.append(item2)
-					offers.erase(item2)
+			if id.begins_with("up:") and shop_sel >= 0:
+				if run.buy(id.substr(3), shop_sel):
+					board = Board.from_fen(run.start_fen())
 					fx.emit("sfx", {"k": "coin"})
-					fx.emit("glow", {"amt": 0.5})
-			elif id == "reroll" and run.coins >= run.reroll_price():
-				run.coins -= run.reroll_price()
-				offers = run.roll_offers()
+					fx.emit("glow", {"amt": 0.6})
+					fx.emit("pop", {"sq": shop_sel, "text": Pieces.name_of(run.army[shop_sel], T.lang)})
 			elif id == "continue":
 				start_stage()
 		St.END:
 			run = RunState.new(rng.randi())
 			start_stage()
 
-func _open_pick() -> void:
-	picks = run.pick_offers()
-	board = Board.from_fen(run.stage_fen(run.stage))
-	go_state(St.PICK)
-
 func _open_shop() -> void:
-	offers = run.roll_offers()
-	bought.clear()
-	board = Board.from_fen(run.stage_fen(run.stage))
+	board = Board.from_fen(run.start_fen())
+	last_move = ""
+	shop_sel = -1
 	go_state(St.SHOP)
