@@ -52,6 +52,14 @@ func to_fen() -> String:
 		rows.append(s)
 	return "%s %s %s %s %d %d" % ["/".join(rows), "w" if white_to_move else "b", castle if castle != "" else "-", sq_name(ep) if ep >= 0 else "-", halfmove, fullmove]
 
+## 엔진에 보낼 판: 괴물 글자를 엔진이 아는 기물로 바꿈
+func to_engine_fen() -> String:
+	var b := copy()
+	for i in 64:
+		if b.sq[i] != "":
+			b.sq[i] = Pieces.engine_letter(b.sq[i])
+	return b.to_fen()
+
 func copy() -> Board:
 	var b := Board.new()
 	b.sq = sq.duplicate()

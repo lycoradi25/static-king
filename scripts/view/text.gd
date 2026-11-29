@@ -39,6 +39,9 @@ const S := {
 	"restart": ["처음부터", "Restart"],
 	"lang": ["EN", "한"],
 	"plus_capture": ["잡음", "capture"],
+	"fork": ["포크!", "FORK!"],
+	"pierce": ["관통!", "PIERCE!"],
+	"again": ["한 번 더!", "AGAIN!"],
 }
 
 const MACHINE := {
@@ -58,6 +61,9 @@ const DESC := {
 	"c": ["룩 + 나이트", "Rook + Knight"],
 	"i": ["나이트 걸음을 한 줄로", "Knight leaps in a line"],
 	"m": ["비숍 + 옆 한 칸", "Bishop + 1 step"],
+	"f": ["포크면 하나 잡음", "Fork: snap one"],
+	"g": ["뒤 칸도 잡음", "Pierces behind"],
+	"w": ["판마다 두 번 1회", "Double move x1"],
 	"n": ["나이트", "Knight"], "b": ["비숍", "Bishop"], "r": ["룩", "Rook"], "q": ["퀸", "Queen"],
 }
 

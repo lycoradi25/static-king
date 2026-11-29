@@ -21,7 +21,22 @@ static func parts(letter: String) -> Array:
 		"c": return [[ORTH, true], [KNIGHT, false]]                 # 챈슬러 = 룩 + 나이트
 		"i": return [[KNIGHT, true]]                                # 나이트라이더 = 나이트 걸음을 줄지어
 		"m": return [[DIAG, true], [ORTH, false]]                   # 드래곤 비숍 = 비숍 + 앞뒤옆 한 칸
+		# 괴물 (걸음은 요정 기물과 같고 능력이 더 있음 → scripts/rules/monsters.gd)
+		"f": return parts("i")                                      # 갈래 기수
+		"g": return parts("c")                                      # 공성탑
+		"w": return parts("a")                                      # 검은 여왕
 	return []
+
+## 괴물 → 엔진이 아는 기물 글자 (엔진은 걸음만 알고 능력은 모름)
+static func engine_letter(letter: String) -> String:
+	var m := {"f": "i", "g": "c", "w": "a"}
+	var low := letter.to_lower()
+	if not m.has(low):
+		return letter
+	return m[low].to_upper() if letter == letter.to_upper() else m[low]
+
+static func is_monster(letter: String) -> bool:
+	return letter.to_lower() in ["f", "g", "w"]
 
 ## 잡았을 때 받는 돈
 static func value(letter: String) -> int:
@@ -34,16 +49,19 @@ static func value(letter: String) -> int:
 		"h": return 7
 		"c": return 8
 		"a": return 12
+		"f": return 7
+		"g": return 11
+		"w": return 15
 	return 0
 
 ## 화면 글자 (체스 기호) — 요정 기물은 바탕 기호 + 작은 표시
 static func glyph(letter: String) -> String:
 	match letter.to_lower():
 		"k": return "♚"
-		"q", "a": return "♛"
-		"r", "c": return "♜"
+		"q", "a", "w": return "♛"
+		"r", "c", "g": return "♜"
 		"b", "h", "m": return "♝"
-		"n", "i": return "♞"
+		"n", "i", "f": return "♞"
 		"p": return "♟"
 	return "?"
 
@@ -53,12 +71,16 @@ static func badge(letter: String) -> String:
 		"a", "h", "c": return "♞"
 		"i": return "∞"
 		"m": return "✚"
+		"f": return "⚔"
+		"g": return "✦"
+		"w": return "☠"
 	return ""
 
 const NAMES := {
 	"p": ["폰", "Pawn"], "n": ["나이트", "Knight"], "b": ["비숍", "Bishop"], "r": ["룩", "Rook"],
 	"q": ["퀸", "Queen"], "k": ["킹", "King"], "a": ["아마존", "Amazon"], "h": ["아크비숍", "Archbishop"],
 	"c": ["챈슬러", "Chancellor"], "i": ["나이트라이더", "Nightrider"], "m": ["드래곤 비숍", "Dragon Bishop"],
+	"f": ["갈래 기수", "Fork Rider"], "g": ["공성탑", "Siege Tower"], "w": ["검은 여왕", "Black Queen"],
 }
 
 static func name_of(letter: String, lang: int) -> String:

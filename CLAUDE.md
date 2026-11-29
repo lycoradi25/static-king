@@ -20,7 +20,7 @@
 ## 3. 폴더
 | 곳 | 무엇 |
 |---|---|
-| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · 요정 행마 · `pieces.gd` 기물표 · 엔진 변형 설정 · `run_state.gd` 돈 · 강화 · 단계 |
+| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · 요정 행마 · `pieces.gd` 기물표 · 엔진 변형 설정 · `run_state.gd` 돈 · 강화 · 단계 · `monsters.gd` 괴물 능력 (엔진은 모름) |
 | `scripts/engine/engine.gd` | Fairy-Stockfish 연결 (웹 = 브라우저 안 · PC/클라우드 = 따로 돌리는 프로그램) |
 | `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 · `game.gd` 흐름 · `text.gd` 글 · `sfx.gd` 소리 |
 | `shaders/` | `crt.gdshader` 브라운관 · `room.gdshader` 방 |

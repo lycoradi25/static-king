@@ -8,6 +8,7 @@ const SCREEN_H := 528.0
 const BEZEL := Vector2(44, 40)     # 화면 둘레 플라스틱 두께
 const SIDE_W := 150.0             # 오른쪽 손잡이 판
 const DESK := 0.87                # 책상 윗변 (화면 높이 비율)
+const CURVE := 0.025              # 화면 휘어짐 (crt.gdshader 와 입력 좌표가 같이 씀, 11-29 사용자 "너무 왜곡")
 
 var screen_tex: TextureRect
 var bg: ColorRect
@@ -49,6 +50,7 @@ func setup(vp: SubViewport) -> void:
 	screen_tex.mouse_filter = MOUSE_FILTER_IGNORE
 	crt = ShaderMaterial.new()
 	crt.shader = load("res://shaders/crt.gdshader")
+	crt.set_shader_parameter("curve", CURVE)
 	screen_tex.material = crt
 	add_child(screen_tex)
 
@@ -74,7 +76,7 @@ func screen_to_content(p: Vector2) -> Vector2:
 	var r := screen_rect()
 	var uv := (p - r.position) / r.size
 	var c := uv - Vector2(0.5, 0.5)
-	var curve: float = crt.get_shader_parameter("curve") if crt else 0.1
+	var curve := CURVE
 	var r2 := c.dot(c)
 	uv = Vector2(0.5, 0.5) + c * (1.0 + curve * r2 * 4.0) / (1.0 + curve)
 	return uv * Vector2(TvScreen.W, TvScreen.H)
@@ -89,8 +91,8 @@ func _process(dt: float) -> void:
 		var r := screen_rect()
 		screen_tex.position = r.position
 		screen_tex.size = r.size
-		crt.set_shader_parameter("noise_amt", noise * 0.9 + 0.03)
-		crt.set_shader_parameter("roll", noise)
+		crt.set_shader_parameter("noise_amt", noise * 0.9)
+		crt.set_shader_parameter("roll", noise * 0.5)
 	var t := tv_rect()
 	room_mat.set_shader_parameter("size", size)
 	room_mat.set_shader_parameter("tv_center", t.position + Vector2((t.size.x - SIDE_W * scale_k()) / 2.0, t.size.y / 2.0))

@@ -12,6 +12,7 @@ func check(name: String, ok: bool, detail: String = "") -> void:
 
 func _init() -> void:
 	_rules()
+	_monsters()
 	_run_state()
 	await _engine()
 	print("RESULT ", "OK" if fails == 0 else "%d FAIL" % fails)
@@ -40,6 +41,23 @@ func _rules() -> void:
 	check("메이트 알아봄", mate.is_mate())
 	var promo := Board.from_fen("7k/P7/8/8/8/8/8/K7 w - - 0 1")
 	check("승급 = 퀸", "a7a8q" in promo.legal_moves())
+
+func _monsters() -> void:
+	# 갈래 기수: c2→d4 (나이트 걸음). d4 에서 c6 룩 · f5 퀸을 같이 노림 → 비싼 퀸을 바로 잡음
+	var b3 := Board.from_fen("4k3/8/2r5/5q2/8/8/2F5/4K3 w - - 0 1")
+	b3.play("c2d4")
+	var hits := Monsters.after_move(b3, "c2d4", false)
+	check("갈래 기수 포크 → 퀸 바로 잡음", hits.size() == 1 and hits[0][1] == "q" and b3.sq[Board.name_to_sq("f5")] == "", str(hits))
+	var b4 := Board.from_fen("4k3/8/8/3p4/3n4/8/8/3GK3 w - - 0 1")
+	b4.play("d1d4")
+	var h4 := Monsters.after_move(b4, "d1d4", true)
+	check("공성탑 관통 → 뒤 폰도 잡음", h4.size() == 1 and h4[0][1] == "p", str(h4))
+	var b5 := Board.from_fen("4k3/8/8/8/8/8/8/2W1K1F1 w - - 0 1")
+	check("엔진 판 = 괴물을 요정 기물로", b5.to_engine_fen().begins_with("4k3/8/8/8/8/8/8/2A1K1I1"), b5.to_engine_fen())
+	var rs := RunState.new(3)
+	rs.coins = 200
+	check("나이트 → 나이트라이더 → 갈래 기수", rs.buy("n_i") and rs.buy("i_f") and rs.current("n") == "f")
+	check("퀸 → 아마존 → 검은 여왕", rs.buy("q_a") and rs.buy("a_w_q") and rs.current("q") == "w")
 
 func _run_state() -> void:
 	var rs := RunState.new(7)

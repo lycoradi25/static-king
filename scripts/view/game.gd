@@ -29,6 +29,7 @@ var bought: Array[String] = []
 var keep_pick: Array[String] = []
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
 var engine_note := ""
+var queen_charge := 1        # 검은 여왕 두 번 두기 (단계마다 1)
 
 func _ready() -> void:
 	rng.seed = int(Time.get_unix_time_from_system())
@@ -75,6 +76,7 @@ func start_stage() -> void:
 	targets.clear()
 	last_move = ""
 	moves_used = 0
+	queen_charge = 1
 	eval_target = 0.0
 	eval_mate = 0
 	say("start")
@@ -129,7 +131,32 @@ func _do_move(m: String, mine: bool) -> void:
 		fx.emit("flash", {})
 	if mine:
 		moves_used += 1
+		_monsters(m, cap != "")
+	# 검은 여왕: 단계마다 한 번, 상대가 체크가 아니면 한 번 더 둠
+	if mine and board.sq[to].to_lower() == "w" and queen_charge > 0 and not board.in_check() \
+			and not board.legal_moves().is_empty() and moves_left() > 0:
+		queen_charge -= 1
+		board.white_to_move = true
+		board.ep = -1
+		fx.emit("pop", {"sq": to, "text": T.s("again")})
+		fx.emit("glow", {"amt": 0.8})
+		go_state(St.PLAY)
+		return
 	_after_move(mine)
+
+## 괴물 능력으로 더 잡은 것: 돈 · 연출
+func _monsters(m: String, was_capture: bool) -> void:
+	var hits := Monsters.after_move(board, m, was_capture)
+	for h in hits:
+		var v := run.on_capture(h[1])
+		var label := T.s("fork") if board.sq[Board.name_to_sq(m.substr(2, 2))].to_lower() == "f" else T.s("pierce")
+		fx.emit("pop", {"sq": h[0], "text": "%s +%d" % [label, v]})
+		fx.emit("shake", {"amt": 12.0})
+		fx.emit("static", {"amt": 0.35})
+		fx.emit("sfx", {"k": "capture", "delay": 0.15})
+		fx.emit("sfx", {"k": "coin", "delay": 0.3})
+	if not hits.is_empty():
+		say("losing")
 
 func _after_move(mine: bool) -> void:
 	if board.is_mate():
@@ -143,7 +170,7 @@ func _after_move(mine: bool) -> void:
 			_finish(false, "out_of_moves")
 			return
 		go_state(St.THINK)
-		engine.think(board.to_fen())
+		engine.think(board.to_engine_fen())
 	else:
 		go_state(St.PLAY)
 
