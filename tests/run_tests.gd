@@ -30,14 +30,28 @@ func _rules() -> void:
 	check("perft 키위피트 1 (캐슬링 · 앙파상)", k1 == 48, str(k1))
 	var k2 := kiwi.perft(2)
 	check("perft 키위피트 2", k2 == 2039, str(k2))
-	# 요정 기물: 빈 판 가운데 (d4) 에서 닿는 칸 수
-	for pair in [["A", 27 + 8], ["H", 13 + 8], ["C", 14 + 8], ["I", 12], ["M", 13 + 4]]:
-		var b := Board.from_fen("k7/8/8/8/3%s4/8/8/7K w - - 0 1" % pair[0])
+	# 요정 기물: 빈 판 가운데 (d4) 에서 갈 수 있는 칸 수 (걸음 = data/pieces.cfg 의 betza)
+	for pair in [["AMAZON", 35], ["ARCHB", 21], ["CHANCEL", 22], ["NRIDER", 12], ["DHORSE", 17], ["LANCE", 4],
+			["SILVER", 5], ["GOLD", 6], ["BERO", 2], ["CAMEL", 8], ["ZEBRA", 8], ["BUFFALO", 24], ["FERS", 4],
+			["ELERIDER", 8], ["EBISHOP", 13], ["DROOK", 14], ["POLEROOK", 14], ["EMPRESS", 27 + 8], ["CENTAUR", 16], ["HOPPER", 0]]:
+		var b := Board.from_fen("k7/8/8/8/3(%s)4/8/8/7K w - - 0 1" % pair[0])
 		var n := b.legal_from(Board.name_to_sq("d4")).size()
 		check("요정 행마 %s d4" % pair[0], n == pair[1], str(n))
-	# 아마존 체크 (나이트 걸음으로)
-	var am := Board.from_fen("4k3/8/3A4/8/8/8/8/4K3 b - - 0 1")
+	check("FEN 괄호 이름 되돌리기", Board.from_fen("k7/8/8/8/3(LANCE)4/8/8/7K w - - 0 1").to_fen().begins_with("k7/8/8/8/3(LANCE)4/"))
+	# 대포: 룩처럼 가고 하나 넘어서만 잡음
+	var cn := Board.from_fen("k2r4/8/3p4/8/3(PCANNON)4/8/8/7K w - - 0 1")
+	var cm := cn.legal_from(Board.name_to_sq("d4"))
+	check("대포 = 넘어서 d8 잡음, d6 은 못 잡음", cm.size() == 12 and "d4d8" in cm and not "d4d6" in cm, str(cm))
+	var gh := Board.from_fen("k7/8/8/3P4/3(HOPPER)4/8/8/7K w - - 0 1")
+	check("메뚜기 = 넘은 바로 뒤", gh.legal_from(Board.name_to_sq("d4")) == ["d4d6"], str(gh.legal_from(Board.name_to_sq("d4"))))
+	var rc := Board.from_fen("3k4/8/3p4/8/3(RCANNON)4/8/8/7K b - - 0 1")
+	check("룩 대포: 넘어서 킹 체크", rc.in_check())
+	var am := Board.from_fen("4k3/8/3(AMAZON)4/8/8/8/8/4K3 b - - 0 1")
 	check("아마존 나이트 걸음 체크", am.in_check())
+	var wing := Board.from_fen("k7/8/8/8/8/8/3P4/7K w - - 0 1")
+	wing.meta[Board.name_to_sq("d2")] = {"walks": ["fmF"]}
+	var wm := wing.legal_from(Board.name_to_sq("d2"))
+	check("날개 폰 = 앞 대각선도", "d2c3" in wm and "d2e3" in wm and "d2d4" in wm, str(wm))
 	var mate := Board.from_fen("4k3/4Q3/4K3/8/8/8/8/8 b - - 0 1")
 	check("메이트 알아봄", mate.is_mate())
 	check("킹 대 킹 = 무승부", Board.from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").is_dead_draw())
@@ -48,24 +62,73 @@ func _rules() -> void:
 	var promo := Board.from_fen("7k/P7/8/8/8/8/8/K7 w - - 0 1")
 	check("승급 = 퀸", "a7a8q" in promo.legal_moves())
 
+func _white(fen: String, m: String) -> Array:
+	var b := Board.from_fen(fen)
+	var before := b.copy()
+	b._apply(m)
+	return [b, Monsters.after_white(before, b, m)]
+
+func _black(fen: String, m: String) -> Array:
+	var b := Board.from_fen(fen)
+	var before := b.copy()
+	b._apply(m)
+	return [b, Monsters.after_black(before, b, m)]
+
+func _kills(evs: Array) -> Array:
+	return evs.filter(func(e: Dictionary) -> bool: return e["k"] == "kill").map(func(e: Dictionary) -> String: return Board.sq_name(e["sq"]))
+
 func _monsters() -> void:
-	# 갈래 기수: c2→d4 (나이트 걸음). d4 에서 c6 룩 · f5 퀸을 같이 노림 → 비싼 퀸을 바로 잡음
-	var b3 := Board.from_fen("4k3/8/2r5/5q2/8/8/2F5/4K3 w - - 0 1")
-	b3.play("c2d4")
-	var hits := Monsters.after_move(b3, "c2d4", false)
-	check("갈래 기수 포크 → 퀸 바로 잡음", hits.size() == 1 and hits[0][1] == "q" and b3.sq[Board.name_to_sq("f5")] == "", str(hits))
-	var b4 := Board.from_fen("4k3/8/8/3p4/3n4/8/8/3GK3 w - - 0 1")
-	b4.play("d1d4")
-	var h4 := Monsters.after_move(b4, "d1d4", true)
-	check("공성탑 관통 → 뒤 폰도 잡음", h4.size() == 1 and h4[0][1] == "p", str(h4))
-	var b5 := Board.from_fen("4k3/8/8/8/8/8/8/2W1K1F1 w - - 0 1")
-	check("엔진 판 = 괴물을 요정 기물로", b5.to_engine_fen().begins_with("4k3/8/8/8/8/8/8/2A1K1I1"), b5.to_engine_fen())
-	var rs := RunState.new(3)
-	rs.coins = 1000
-	var g1 := Board.name_to_sq("g1")
-	check("나이트 → 나이트라이더 → 갈래 기수", rs.buy("n_i", g1) and rs.buy("i_f", g1) and rs.army[g1] == "f")
-	var d1 := Board.name_to_sq("d1")
-	check("퀸 → 아마존 → 검은 여왕", rs.buy("q_a", d1) and rs.buy("a_w", d1) and rs.army[d1] == "w")
+	var r := _white("4k3/8/2r5/5q2/8/8/2(FORKRIDER)5/4K3 w - - 0 1", "c2d4")
+	check("갈래 기수 포크 → 퀸 바로 잡음", _kills(r[1]) == ["f5"], str(r[1]))
+	r = _white("4k3/8/8/3p4/3n4/8/8/3(SIEGE)K3 w - - 0 1", "d1d4")
+	check("공성탑 관통 → 뒤 폰도 잡음", _kills(r[1]) == ["d5"], str(r[1]))
+	r = _white("4k3/8/3p4/2ppp3/8/3p4/8/3(MORTAR)K3 w - - 0 1", "d1d5")
+	check("박격포 = 넘어서 잡고 옆 폰 터짐", _kills(r[1]).size() == 3 and not "d3" in _kills(r[1]), str(_kills(r[1])))
+	r = _white("4k3/8/1pnp4/8/8/8/8/2(FLAIL)1K3 w - - 0 1", "c1c6")
+	check("철퇴 = 양옆 폰 부숨", _kills(r[1]).size() == 2 and "b6" in _kills(r[1]) and "d6" in _kills(r[1]), str(_kills(r[1])))
+	r = _white("k7/8/3(HERO)4/8/8/8/8/7K w - - 0 1", "d6f8")
+	check("영웅 끝 줄 → 아마존", r[0].sq[Board.name_to_sq("f8")] == "AMAZON")
+	r = _white("4k3/8/3pq3/8/8/8/8/3(THUNDER)K3 w - - 0 1", "d1d2")
+	check("천둥말: 안 잡으면 기절 없음", (r[0] as Board).flags.get("frozen", []).is_empty())
+	r = _white("4k3/8/8/3pq3/8/2(THUNDER)5/8/4K3 w - - 0 1", "c3d5")
+	check("천둥말: 잡으면 옆 퀸 기절", Board.name_to_sq("e5") in (r[0] as Board).flags.get("frozen", []), str(r[1]))
+	var bm := Monsters.black_moves(r[0])
+	check("기절한 퀸은 못 움직임", not bm.is_empty() and bm.all(func(x: String) -> bool: return not x.begins_with("e5")))
+	r = _white("4k3/8/8/2n1n3/8/3(HOUND)4/8/4K3 w - - 0 1", "d3c5")
+	check("사냥개: 잡으면 한 번 더 (잡기만)", r[1].any(func(e: Dictionary) -> bool: return e["k"] == "again" and e["caps"]))
+	r = _white("4k3/8/8/8/8/8/8/(TSARINA)3K3 w - - 0 1", "a1a4")
+	check("여제 체크 → 킹만", (r[0] as Board).flags.get("king_only", false))
+	r = _white("4k3/8/8/8/8/8/1r6/(MIMIC)3K3 w - - 0 1", "a1b2")
+	check("흉내쟁이: 잡은 룩 걸음 더함", "R" in (r[0] as Board).meta.get(Board.name_to_sq("b2"), {}).get("walks", []), str(r[0].meta))
+	r = _white("3pk3/3p4/8/8/3p4/8/8/3(CHAIN)K3 w - - 0 1", "d1d7")
+	check("연쇄포: 넘은 적도 잡음", _kills(r[1]) == ["d4"], str(r[1]))
+	# 지키기
+	r = _black("3rk3/8/8/8/8/8/3P4/3(KEEPER)K3 b - - 0 1", "d8d2")
+	check("수호자: 잡힘을 막고 되돌림", r[0].sq[Board.name_to_sq("d2")] == "P" and r[0].sq[Board.name_to_sq("d8")] == "r", r[0].to_fen())
+	r = _black("3rk3/8/8/8/8/8/3P4/2(SHIELD)1K3 b - - 0 1", "d8d2")
+	check("방패병: 대신 죽음", r[0].sq[Board.name_to_sq("c1")] == "P" and r[0].sq[Board.name_to_sq("d2")] == "r", r[0].to_fen())
+	r = _black("3rk3/8/8/8/3(SPLITTER)4/8/8/7K b - - 0 1", "d8d4")
+	check("분열체: 폰 둘 생김", r[1].filter(func(e: Dictionary) -> bool: return e["k"] == "spawn").size() == 2, str(r[1]))
+	r = _black("3rk3/8/8/8/3(HYDRA)4/8/8/7K b - - 0 1", "d8d4")
+	check("히드라: 나이트 둘", r[1].filter(func(e: Dictionary) -> bool: return e["k"] == "spawn" and e["p"] == "N").size() == 2, str(r[1]))
+	# 누르는 능력
+	var nb := Board.from_fen("4k3/8/8/2pqp3/3(NUKE)4/8/8/4K3 w - - 0 1")
+	var nk := Monsters.press(nb, Board.name_to_sq("d4"))
+	check("핵폭탄: 둘레 적 사라짐 + 자기도", _kills(nk).size() == 3 and nb.sq[Board.name_to_sq("d4")] == "", str(nk))
+	var bh := Board.from_fen("4k3/8/8/2pqp3/3(BLACKHOLE)4/8/8/4K3 w - - 0 1")
+	check("블랙홀: 판마다 1번", Monsters.press(bh, Board.name_to_sq("d4")).size() == 3 and not Monsters.can_press(bh, Board.name_to_sq("d4")))
+	var ab := Board.from_fen("4k3/8/8/8/8/8/PPP5/(ARCHANGEL)3K3 w - - 0 1")
+	Monsters.on_start(ab)
+	var wings := 0
+	for i in 64:
+		if ab.meta.get(i, {}).get("wing", false):
+			wings += 1
+	check("대천사: 폰 둘에 날개", wings == 2)
+	# 엔진 판: 요정 기물 → 이번 판 글자
+	var v := Pieces.build_engine(["lance", "forkrider", "nrider", "amazon"])
+	var eb := Board.from_fen("4k3/8/8/8/8/8/3(LANCE)4/2(FORKRIDER)1K(NRIDER)1(AMAZON) w - - 0 1")
+	var ef := eb.to_engine_fen()
+	check("엔진 판 = 한 글자 · 같은 걸음은 같은 글자", not "(" in ef and ef.split(" ")[0].ends_with("2%s1K%s1%s" % [Pieces.engine_letter("FORKRIDER"), Pieces.engine_letter("NRIDER"), Pieces.engine_letter("AMAZON")]) and Pieces.engine_letter("FORKRIDER") == Pieces.engine_letter("NRIDER"), ef + "\n" + v[1])
 
 func _tactics() -> void:
 	var pay := {"check": 1, "fork": 3, "discover": 3, "discover_check": 5}
@@ -103,27 +166,57 @@ func _run_state() -> void:
 	check("군대 15개", rs.army.size() == 15)
 	var g1 := Board.name_to_sq("g1")
 	var a2 := Board.name_to_sq("a2")
-	check("g1 나이트 업그레이드 = 나이트라이더 · 아크비숍", rs.upgrades_for(g1) == ["n_i", "n_h"], str(rs.upgrades_for(g1)))
-	check("돈 없으면 못 삼", not rs.buy("n_h", g1))
+	check("g1 나이트 갈래 5개", rs.upgrades_for(g1) == ["n_nrider", "n_centaur", "n_camel", "n_zebra", "n_archb"], str(rs.upgrades_for(g1)))
+	check("돈 없으면 못 삼", not rs.buy("n_archb", g1))
 	rs.coins = 100
-	var p1 := rs.price("n_h")
-	check("g1 나이트 → 아크비숍", rs.buy("n_h", g1) and rs.army[g1] == "h")
+	var p1 := rs.price("n_archb")
+	check("g1 나이트 → 아크비숍", rs.buy("n_archb", g1) and rs.army[g1] == "archb")
 	check("b1 나이트는 그대로", rs.army[Board.name_to_sq("b1")] == "n")
-	check("값이 오름 (산 수만큼)", rs.price("n_h") > p1, "%d → %d" % [p1, rs.price("n_h")])
+	check("값이 오름 (산 수만큼)", rs.price("n_archb") > p1, "%d → %d" % [p1, rs.price("n_archb")])
 	check("폰 → 나이트", rs.buy("p_n", a2) and rs.army[a2] == "n")
-	check("다른 기물 업그레이드는 안 됨", not rs.buy("q_a", g1))
+	check("다른 기물 업그레이드는 안 됨", not rs.buy("q_amazon", g1))
 	var f := Board.from_fen(rs.start_fen())
-	check("판 = g1 아크비숍 · a2 나이트", f.sq[g1] == "H" and f.sq[a2] == "N", rs.start_fen())
+	check("판 = g1 아크비숍 · a2 나이트", f.sq[g1] == "ARCHB" and f.sq[a2] == "N", rs.start_fen())
 	var c := rs.coins
 	rs.lose()
-	check("지면 산 것 · 돈 그대로, 도전 +1", rs.army[g1] == "h" and rs.coins == c and rs.games == 2)
+	check("지면 산 것 · 돈 그대로, 도전 +1", rs.army[g1] == "archb" and rs.coins == c and rs.games == 2)
 	var x := RunState.new(1)
-	x.coins = 1000
-	var total := 0
 	for i in 8:
-		total += x.price("n_i")
 		x.bought += 1
-	check("8번 사면 값이 크게 오름", x.price("n_i") >= 6 * 6, str(x.price("n_i")))
+	check("8번 사면 값이 크게 오름", x.price("n_nrider") >= 7 * 7, str(x.price("n_nrider")))
+	# 모든 업그레이드 · 합체 이름이 기물표에 있음
+	var bad: Array[String] = []
+	for id in x._tree.get_sections():
+		if id == "run":
+			continue
+		for key in ["from", "to", "core"]:
+			var code := str(x._tree.get_value(id, key, "p"))
+			if not Pieces.exists(code):
+				bad.append(id + ":" + code)
+		for m in x.mats(id):
+			if not Pieces.exists(m):
+				bad.append(id + ":" + m)
+	check("트리 이름 = 기물표에 다 있음", bad.is_empty(), str(bad))
+	var all_br := x.branches("p")
+	check("폰 진화 트리 → 핵폭탄 폰까지", all_br.any(func(pth: Array) -> bool: return pth.back() == "nuke"), str(all_br.size()))
+	# 합체: e2 박격포 + d2 · f2 창병 희생 → 핵폭탄 폰
+	var fz := RunState.new(2)
+	fz.coins = 500
+	var e2 := Board.name_to_sq("e2")
+	var d2 := Board.name_to_sq("d2")
+	var f2 := Board.name_to_sq("f2")
+	fz.army[e2] = "mortar"
+	fz.army[d2] = "lance"
+	fz.army[f2] = "lance"
+	check("재료 아닌 칸은 못 고름", not fz.can_pick("fuse_nuke", e2, [], Board.name_to_sq("a2")))
+	check("창병은 고를 수 있음", fz.can_pick("fuse_nuke", e2, [], d2))
+	check("재료 하나로는 합체 못 함", not fz.can_fuse("fuse_nuke", e2, [d2]))
+	check("합체 → 핵폭탄 폰, 재료 사라짐", fz.fuse("fuse_nuke", e2, [d2, f2]) and fz.army[e2] == "nuke" and not fz.army.has(d2) and not fz.army.has(f2))
+	var fb := Board.from_fen(fz.start_fen())
+	check("합체한 판 = 재료 칸 빔", fb.sq[e2] == "NUKE" and fb.sq[d2] == "" and fb.sq[f2] == "", fz.start_fen())
+	var hr := RunState.new(3)
+	hr.army[d2] = "hero"
+	check("영웅이 있으면 엔진에 아마존도", "amazon" in hr.engine_codes())
 
 func _engine() -> void:
 	var e := FishEngine.new()
@@ -139,10 +232,12 @@ func _engine() -> void:
 		print("SKIP 엔진 없음 (node 또는 engine/native/fairy-stockfish)")
 		return
 	check("엔진 준비", true)
-	# 아마존을 알아보나: 백 아마존 a1 → 메이트 2 (a1g7)
 	var res := []
 	e.best_move.connect(func(m: String, cp: int, mt: int) -> void: res.append([m, cp, mt]))
-	e.think("4k3/6pp/8/8/8/8/8/A3K3 w - - 0 1")
+	# 판마다 걸음 설정: 아마존을 알아보나 (백 아마존 a1 → 메이트)
+	var v := Pieces.build_engine(["amazon"])
+	e.set_variant(v[0], v[1])
+	e.think(Board.from_fen("4k3/6pp/8/8/8/8/8/(AMAZON)3K3 w - - 0 1").to_engine_fen())
 	for i in 200:
 		if not res.is_empty():
 			break
@@ -159,4 +254,71 @@ func _engine() -> void:
 			break
 		await create_timer(0.05).timeout
 	check("엔진 수 = 우리 규칙에서 합법", not res.is_empty() and res[0][0] in b.legal_moves(), str(res))
+	# 요정 기물 걸음이 엔진과 같나: 엔진이 둔 백 수가 우리 규칙에서도 합법 (여러 판)
+	var codes := ["lance", "pcannon", "silver", "gold", "bero", "fers", "elerider", "nrider", "centaur", "camel", "wildeb", "zebra", "buffalo", "archb",
+		"dhorse", "hopper", "hawk", "ebishop", "chancel", "dking", "drook", "polerook", "rcannon", "amazon", "empress", "cqueen"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var bad: Array[String] = []
+	var plies := 0
+	for round_i in 6:
+		var rs := RunState.new(1)
+		for k in 4:
+			var keys := rs.army.keys()
+			rs.army[keys[rng.randi_range(0, keys.size() - 1)]] = codes[rng.randi_range(0, codes.size() - 1)]
+		var vv := Pieces.build_engine(rs.engine_codes())
+		e.set_variant(vv[0], vv[1])
+		var bb := Board.from_fen(rs.start_fen())
+		for ply in 8:
+			res.clear()
+			e.think(bb.to_engine_fen())
+			for i in 200:
+				if not res.is_empty():
+					break
+				await create_timer(0.05).timeout
+			var mv: String = res[0][0] if not res.is_empty() else ""
+			if mv == "" or mv == "(none)":
+				if not bb.legal_moves().is_empty():
+					bad.append("엔진은 수 없음, 우리는 있음: " + bb.to_fen())
+				break
+			if not mv in bb.legal_moves():
+				bad.append("%s %s" % [bb.to_fen(), mv])
+				break
+			bb._apply(mv)
+			plies += 1
+	check("엔진 걸음 = 우리 걸음 (요정 기물 판 6개, %d 수)" % plies, bad.is_empty() and plies >= 24, str(bad))
+	# 수 세기 (perft 2) 를 엔진과 맞춰 봄: 요정 기물마다 한 판
+	var lines: Array[String] = []
+	e.line.connect(func(l: String) -> void: lines.append(l))
+	var pbad: Array[String] = []
+	for code in codes:
+		var pb := Board.from_fen("r3k2r/pp1n1ppp/2p1bn2/3pp3/3PP3/2(%s)1B3/PPP2PPP/R3K2R w KQkq - 0 1" % code.to_upper())
+		var pv := Pieces.build_engine([code])
+		e.set_variant(pv[0], pv[1])
+		lines.clear()
+		e.send_raw("position fen " + pb.to_engine_fen())
+		e.send_raw("go perft 2")
+		var got := -1
+		for i in 200:
+			for l in lines:
+				if l.begins_with("Nodes searched"):
+					got = int(l.split(":")[1])
+			if got >= 0:
+				break
+			await create_timer(0.03).timeout
+		var ours := pb.perft(2)
+		if got != ours:
+			pbad.append("%s 엔진 %d 우리 %d" % [code, got, ours])
+	check("수 세기 2수 = 엔진과 같음 (요정 기물 %d종)" % codes.size(), pbad.is_empty(), str(pbad))
+	# 고른 수만 (searchmoves): 기절 · 킹만
+	res.clear()
+	var sb := Board.from_fen(RunState.START)
+	sb._apply("e2e4")
+	e.set_variant(v[0] + "x", v[1].replace(v[0], v[0] + "x"))
+	e.think(sb.to_engine_fen(), ["a7a6", "h7h6"])
+	for i in 200:
+		if not res.is_empty():
+			break
+		await create_timer(0.05).timeout
+	check("엔진이 고른 수 안에서만 둠", not res.is_empty() and res[0][0] in ["a7a6", "h7h6"], str(res))
 	e.queue_free()

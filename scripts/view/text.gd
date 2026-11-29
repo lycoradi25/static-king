@@ -58,12 +58,48 @@ const S := {
 	"start_pos": ["처음 배치 · 16 대 16", "Starting position · 16 vs 16"],
 	"upgrades_n": ["업그레이드", "Upgrades"],
 	"earned": ["이번 판", "This game"],
-	"shop_hint": ["내 기물을 눌러\n키워라", "Click your piece\nto upgrade it"],
+	"shop_hint": ["내 기물을 눌러 키워라. 큰 괴물은 기물 여러 개를 희생해서 합체", "Click your piece to upgrade it. Big monsters fuse several pieces"],
 	"no_up": ["더 키울 수 없음", "No upgrades"],
 	"try_again": ["다시 도전", "Try again"],
 	"pays": ["잡기 = 기물 값\n체크 +1 · 포크 +3\n디스커버드 +3\n10수 버팀 +2", "Capture = piece value\nCheck +1 · Fork +3\nDiscovered +3\n10 moves held +2"],
 	"pierce": ["관통!", "PIERCE!"],
 	"again": ["한 번 더!", "AGAIN!"],
+	"king_taken": ["기계가 킹을 내버려 뒀다 → 잡음", "The machine left its king → taken"],
+	"inspect_hint": ["기물을 누르면\n걸음 · 능력 설명", "Click a piece to see\nits moves and power"],
+	"skip_bonus": ["넘기기", "Skip"],
+	"power_nuke": ["☢ 터뜨리기", "☢ Detonate"],
+	"power_blackhole": ["● 빨아들이기", "● Swallow"],
+	"uses_left": ["남은 횟수", "Uses left"],
+	"extra_walks": ["더한 걸음", "Extra moves"],
+	"mats": ["재료:", "Needs:"],
+	"fuse_pick": ["합체", "Fuse"],
+	"mat_for": ["재료로 쓰임:", "Material for:"],
+	"top": ["마지막 단계", "Final form"],
+	"branches": ["갈래", "Branches"],
+	"tree": ["진화 트리", "Evolution tree"],
+	"fuse": ["합체", "FUSION"],
+	"fuse_hint": ["판에서 재료 기물을 눌러 고르기", "Click material pieces on the board"],
+	"fuse_warn": ["재료는 희생: 군대에서 영구히 사라짐", "Materials are sacrificed for good"],
+	"fuse_go": ["합체!", "Fuse!"],
+	"cancel": ["취소", "Cancel"],
+	"stun": ["기절!", "STUN!"],
+	"skip": ["기계 차례 건너뜀!", "MACHINE SKIPPED!"],
+	"no_rule": ["그런 규칙은... 없다...", "There is no such... rule..."],
+	"blast": ["폭발!", "BLAST!"],
+	"smash": ["부숨!", "SMASH!"],
+	"burn": ["불길!", "BURN!"],
+	"storm": ["폭풍!", "STORM!"],
+	"chain": ["연쇄!", "CHAIN!"],
+	"swallow": ["블랙홀!", "BLACK HOLE!"],
+	"nuke": ["핵폭발!", "NUKE!"],
+	"wing": ["날개", "WINGS"],
+	"copy": ["걸음 복사", "COPIED"],
+	"hero": ["영웅 각성!", "HERO RISES!"],
+	"web": ["거미줄", "WEB"],
+	"king_only": ["킹만 움직여라", "KING ONLY"],
+	"keeper": ["수호!", "GUARDED!"],
+	"shield": ["방패!", "SHIELDED!"],
+	"rage": ["분노 +1", "RAGE +1"],
 }
 
 const MACHINE := {
@@ -77,23 +113,8 @@ const MACHINE := {
 	"end": [["신호가... 끊긴...다...", "Signal... lost..."]],
 }
 
-const DESC := {
-	"a": ["퀸 + 나이트", "Queen + Knight"],
-	"h": ["비숍 + 나이트", "Bishop + Knight"],
-	"c": ["룩 + 나이트", "Rook + Knight"],
-	"i": ["나이트 걸음을 한 줄로", "Knight leaps in a line"],
-	"m": ["비숍 + 옆 한 칸", "Bishop + 1 step"],
-	"f": ["포크면 하나 잡음", "Fork: snap one"],
-	"g": ["뒤 칸도 잡음", "Pierces behind"],
-	"w": ["판마다 두 번 1회", "Double move x1"],
-	"n": ["L자로 뜀", "Jumps in an L"], "b": ["대각선", "Diagonals"], "r": ["가로 · 세로", "Straight lines"], "q": ["모든 방향", "Any direction"], "p": ["앞으로 한 칸", "One step forward"],
-}
-
 static func s(key: String) -> String:
 	return S.get(key, [key, key])[lang]
-
-static func desc(letter: String) -> String:
-	return DESC.get(letter.to_lower(), ["", ""])[lang]
 
 static func machine(kind: String, rng: RandomNumberGenerator) -> String:
 	var lines: Array = MACHINE.get(kind, [["...", "..."]])

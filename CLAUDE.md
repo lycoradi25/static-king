@@ -20,24 +20,26 @@
 ## 3. 폴더
 | 곳 | 무엇 |
 |---|---|
-| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · 요정 행마 · `pieces.gd` 기물표 · 엔진 변형 설정 · `run_state.gd` 내 군대 (칸마다) · 돈 · 업그레이드 값 · `tactics.gd` 전술 돈 (체크 · 포크 · 디스커버드) · `monsters.gd` 괴물 능력 (엔진은 모름) |
+| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · `betza.gd` 걸음 글 읽기 (엔진과 같은 뜻) · `pieces.gd` 기물표 · 판마다 엔진 설정 · `run_state.gd` 내 군대 (칸마다) · 돈 · 업그레이드 · 합체 · `tactics.gd` 전술 돈 · `monsters.gd` 괴물 능력 (엔진은 모름) |
 | `scripts/engine/engine.gd` | Fairy-Stockfish 연결 (웹 = 브라우저 안 · PC/클라우드 = 따로 돌리는 프로그램) |
-| `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 · `game.gd` 흐름 · `text.gd` 글 · `sfx.gd` 소리 |
+| `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 (판 · 끌기) · `side.gd` 오른쪽 칸 (설명 · 상점 · 트리) · `game.gd` 흐름 · `powers.gd` 능력 연출 · `text.gd` 글 · `sfx.gd` 소리 |
 | `shaders/` | `crt.gdshader` 브라운관 · `room.gdshader` 방 |
-| `data/` | `tree.cfg` 업그레이드 · 값 · 전술 돈 (메모장으로 고침) |
+| `data/` | `pieces.cfg` 기물 49종 (걸음 · 값 · 설명 · 능력) · `tree.cfg` 진화 트리 · 합체 · 값 · 전술 돈 (메모장으로 고침) |
 | `engine/` | Fairy-Stockfish 웹판 (GPLv3, npm `fairy-stockfish-nnue.wasm` 1.1.12) |
 | `tests/` · `tools/` | 시험 · 화면 찍기 · 웹 만들기 |
 
 ## 4. 규칙
-- 요정 기물 글자는 `pieces.gd parts()` 와 `variant_ini()` 가 꼭 같아야 한다 (엔진이 같은 규칙으로 둠).
+- 기물 걸음은 `pieces.cfg` 의 Betza 글 하나 → 우리 규칙 (`betza.gd`) 과 엔진이 같은 글을 읽는다. 새 걸음은 Fairy-Stockfish 가 읽는 글만 (`tests` 수 세기 시험이 엔진과 맞춰 봄).
+- 엔진 글자는 판마다 내 군대 걸음에만 붙임 (`Pieces.build_engine`). 칸에는 기물 이름 (낱말, 백 = 대문자) · FEN 은 "(LANCE)" 괄호.
+- 킹은 잡지 않는다: 이기는 건 메이트로만.
 - 매 판 처음 배치 16 대 16. 질 때마다 상점에서 내 기물 (칸) 하나씩 영구 업그레이드, 값은 살 때마다 오름.
 - 규칙은 결정적: 난수는 시드 받은 RNG 하나.
 - GDScript 타입을 적는다. 파일이 300줄을 넘으면 나눌 자리를 찾는다.
 - 이름 주의: `Engine` · `_set` · `_ready` 같은 고도 안 이름을 쓰지 않는다 (11-29 실수).
 
 ## 5. 시험과 확인
-- 규칙 · 엔진: `tools/test.sh` (엔진 시험은 node 가 있을 때)
-- 화면: `tools/shot.sh out/a.png --scene=play|shop|result|intro|boot --buy=n_h@g1 --moves=e2e4 --select=g1` → 그림을 직접 열어 본다
+- 규칙 · 엔진: `tools/test.sh` (엔진 시험은 node 가 있을 때 · 끝에 괴물 군대로 오래 두기 `tests/soak.gd`)
+- 화면: `tools/shot.sh out/a.png --scene=play|shop|result|intro|boot --army=g1:forkrider --moves=e2e4 --select=g1 --fuse=fuse_nuke@e2:d2 --drag=g1:f3 --lang=0` → 그림을 직접 열어 본다
 - Claude 페이지판: `tools/build_page.sh` (한 스레드 엔진 · 파일 나눔)
 - 웹판: `tools/build_web.sh` → `build/web/` → `python tools/serve_web.py build/web 8000` (엔진에 COOP/COEP 머리말이 필요)
 - 고도 = 4.7.2 stable · 렌더러 = Compatibility (웹 때문에)

@@ -9,6 +9,7 @@ extends Node
 
 signal ready_changed(ok: bool)
 signal best_move(uci: String, white_cp: int, mate: int)   # mate: 백 기준 메이트 수 (0 = 없음)
+signal line(text: String)   # 엔진이 쓴 줄 그대로 (시험용)
 
 var think_ms := 900
 var _mode := ""            # "web" | "pipe" | ""
@@ -21,6 +22,7 @@ var _thread: Thread
 var _lines: Array[String] = []
 var _lock := Mutex.new()
 var _js_cb: JavaScriptObject
+var _variant: Array = []    # [이름, ini 글] — 판마다 내 군대 걸음으로 새로 (Pieces.build_engine)
 
 func available() -> bool:
 	return _ok
@@ -116,9 +118,8 @@ func _web_poll() -> void:
 	if not _ok:
 		var ok: Variant = JavaScriptBridge.eval("(window.SK && SK.ok) ? 1 : 0", true)
 		if ok != null and int(ok) == 1:
-			JavaScriptBridge.eval("SK.fs.writeFile('/v.ini', %s)" % JSON.stringify(Pieces.variant_ini()), true)
-			_send_setup("/v.ini")
 			_ok = true
+			_apply_variant()
 			ready_changed.emit(true)
 		return
 	var got: Variant = JavaScriptBridge.eval("SK.lines.splice(0).join('\\n')", true)
@@ -146,12 +147,8 @@ func _start_pipe() -> void:
 	_mode = "pipe"
 	_thread = Thread.new()
 	_thread.start(_read_loop)
-	var ini_path := OS.get_user_data_dir().path_join("staticking.ini")
-	var f := FileAccess.open(ini_path, FileAccess.WRITE)
-	f.store_string(Pieces.variant_ini())
-	f.close()
 	_send("uci")
-	_send_setup(ini_path)
+	_apply_variant()
 
 func _read_loop() -> void:
 	var io: FileAccess = _pipe["stdio"]
@@ -177,10 +174,33 @@ func _pipe_poll() -> void:
 		_on_line(l)
 
 # ---------- 같이 쓰는 것 ----------
-func _send_setup(ini: String) -> void:
-	_send("setoption name VariantPath value " + ini)
-	_send("setoption name UCI_Variant value staticking")
+## 이번 판 기물 걸음을 엔진에 알림 (판마다 새 이름: 엔진은 같은 이름을 다시 읽지 않음)
+func set_variant(vname: String, ini: String) -> void:
+	_variant = [vname, ini]
+	if (_mode == "web" and _ok) or _mode == "pipe":
+		_apply_variant()
+
+func _apply_variant() -> void:
+	if _variant.is_empty():
+		_variant = Pieces.build_engine([])
+	var vname: String = _variant[0]
+	var ini: String = _variant[1]
+	var path := "/%s.ini" % vname
+	if _mode == "web":
+		JavaScriptBridge.eval("SK.fs.writeFile(%s, %s)" % [JSON.stringify(path), JSON.stringify(ini)], true)
+	else:
+		path = OS.get_user_data_dir().path_join(vname + ".ini")
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string(ini)
+		f.close()
+	_send("setoption name VariantPath value " + path)
+	_send("setoption name UCI_Variant value " + vname)
+	_send("ucinewgame")
 	_send("isready")
+
+## 시험용: 엔진에 명령을 그대로 보냄
+func send_raw(cmd: String) -> void:
+	_send(cmd)
 
 func _send(cmd: String) -> void:
 	if _mode == "web":
@@ -198,6 +218,7 @@ func _process(_dt: float) -> void:
 
 func _on_line(l: String) -> void:
 	l = l.strip_edges()
+	line.emit(l)
 	if l.begins_with("info") and " score " in l:
 		var w := l.split(" ")
 		var i := w.find("score")
@@ -213,12 +234,16 @@ func _on_line(l: String) -> void:
 		best_move.emit(mv, _last_score[0] * sgn, _last_score[1] * sgn)
 
 ## 이 판에서 둘 수를 물음 (답은 best_move 신호로)
-func think(fen: String) -> void:
+## moves = 이 수들 중에서만 고름 (기절 · 킹만 움직이기). 비면 아무 수나
+func think(fen: String, moves: Array = []) -> void:
 	_busy = true
 	_last_score = [0, 0]
 	_side_white = fen.split(" ")[1] == "w"
 	_send("position fen " + fen)
-	_send("go movetime %d" % think_ms)
+	var go := "go movetime %d" % think_ms
+	if not moves.is_empty():
+		go += " searchmoves " + " ".join(PackedStringArray(moves))
+	_send(go)
 
 func _exit_tree() -> void:
 	if _mode == "pipe":

@@ -1,6 +1,7 @@
 class_name TvScreen
 extends Control
-## TV 화면 속 (640×480): 판 · 평가 막대 · 글 · 상점 · 남길 것 고르기. 그리기만 하고, 눌림은 Game 에 넘김.
+## TV 화면 속 (640×480): 판 · 평가 막대 · 글 · 결과. 오른쪽 칸 (설명 · 상점 · 진화 트리) = side.gd.
+## 그리기만 하고, 눌림은 Game 에 넘김. 기물은 눌러서 두기 · 끌어서 두기 둘 다 됨.
 
 const W := 640
 const H := 480
@@ -25,6 +26,9 @@ var _buttons: Array = []     # [Rect2, id]
 var pops: Array = []          # {pos, text, t}
 var flash := 0.0
 var hover := Vector2(-1, -1)
+var drag_from := -1           # 끌기 시작한 칸
+var drag_start := Vector2()
+var dragging := false
 
 func _ready() -> void:
 	size = Vector2(W, H)
@@ -50,6 +54,11 @@ func sq_rect(i: int) -> Rect2:
 func sq_center(i: int) -> Vector2:
 	return sq_rect(i).get_center()
 
+func board_sq(pos: Vector2) -> int:
+	if not Rect2(BX, BY, SQ * 8, SQ * 8).has_point(pos):
+		return -1
+	return int((pos.x - BX) / SQ) + (7 - int((pos.y - BY) / SQ)) * 8
+
 func click(pos: Vector2) -> void:
 	for b in _buttons:
 		if (b[0] as Rect2).has_point(pos):
@@ -58,10 +67,35 @@ func click(pos: Vector2) -> void:
 	if game.state == Game.St.BOOT or game.state == Game.St.RESULT or game.state == Game.St.END:
 		game.press("any")
 		return
-	if Rect2(BX, BY, SQ * 8, SQ * 8).has_point(pos):
-		var f := int((pos.x - BX) / SQ)
-		var r := 7 - int((pos.y - BY) / SQ)
-		game.click_square(f + r * 8)
+	var i := board_sq(pos)
+	if i >= 0:
+		game.click_square(i)
+		# 내 기물을 잡았으면 끌 수 있음 (놓은 칸으로 둠)
+		if game.state == Game.St.PLAY and game.selected == i:
+			drag_from = i
+			drag_start = pos
+			dragging = false
+
+func motion(pos: Vector2) -> void:
+	hover = pos
+	if drag_from >= 0 and pos.distance_to(drag_start) > 6.0:
+		dragging = true
+
+func release(pos: Vector2) -> void:
+	if drag_from >= 0 and dragging:
+		var i := board_sq(pos)
+		if i >= 0 and i != drag_from and game.selected == drag_from:
+			game.click_square(i)
+	drag_from = -1
+	dragging = false
+
+## 여러 줄 글 (폭 안에서 줄 바꿈). 돌려줌 = 쓴 높이
+func para(pos: Vector2, s: String, sz: int, col: Color, width: float, max_lines: int = -1) -> float:
+	if s == "":
+		return 0.0
+	draw_multiline_string(ui_font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, width, sz, max_lines, col)
+	var h := ui_font.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, width, sz, max_lines).y
+	return h
 
 # ---------- 그리기 ----------
 func txt(pos: Vector2, s: String, sz: int = 11, col: Color = C_TEXT, align := HORIZONTAL_ALIGNMENT_LEFT, width: float = -1) -> void:
@@ -133,28 +167,52 @@ func _draw_board() -> void:
 		draw_rect(sq_rect(b.king_sq(b.white_to_move)), Color(1, 0.2, 0.15, 0.55))
 	if game.selected >= 0:
 		draw_rect(sq_rect(game.selected), Color(1.0, 0.9, 0.4, 0.45))
-	if game.state == Game.St.SHOP and game.shop_sel >= 0:
-		draw_rect(sq_rect(game.shop_sel), Color(1.0, 0.9, 0.4, 0.45))
-		for m in game.targets:
-			var t := Board.name_to_sq(m.substr(2, 2))
-			if b.sq[t] != "":
-				draw_arc(sq_center(t), SQ * 0.42, 0, TAU, 24, Color(0.05, 0.05, 0.05, 0.55), 4.0)
-			else:
-				draw_circle(sq_center(t), 6.0, Color(0.05, 0.08, 0.06, 0.5))
+	if game.inspect >= 0 and game.inspect != game.selected and game.state == Game.St.PLAY:
+		draw_rect(sq_rect(game.inspect), Color(0.5, 0.8, 1.0, 0.3))
+	if game.state == Game.St.SHOP:
+		if game.shop_sel >= 0:
+			draw_rect(sq_rect(game.shop_sel), Color(1.0, 0.9, 0.4, 0.45))
+		if not game.fuse.is_empty():
+			var fz: Dictionary = game.fuse
+			for i in 64:
+				if i in fz["picks"]:
+					draw_rect(sq_rect(i), Color(1.0, 0.35, 0.25, 0.55))
+				elif game.run.can_pick(fz["id"], fz["core"], fz["picks"], i):
+					draw_rect(sq_rect(i), Color(0.35, 1.0, 0.6, 0.35))
+	# 기절 · 거미줄
+	for i in b.flags.get("frozen", []):
+		draw_rect(sq_rect(i), Color(0.4, 0.7, 1.0, 0.35))
+	for i in b.flags.get("web", []):
+		var c := sq_center(i)
+		draw_line(c - Vector2(10, 10), c + Vector2(10, 10), Color(0.9, 0.9, 0.9, 0.5), 1.0)
+		draw_line(c - Vector2(10, -10), c + Vector2(10, -10), Color(0.9, 0.9, 0.9, 0.5), 1.0)
+		draw_arc(c, 7.0, 0, TAU, 12, Color(0.9, 0.9, 0.9, 0.5), 1.0)
+	# 갈 수 있는 칸 (점 = 빈칸, 고리 = 잡기)
+	for m in game.targets:
+		var t := Board.name_to_sq(m.substr(2, 2))
+		if b.sq[t] != "":
+			draw_arc(sq_center(t), SQ * 0.42, 0, TAU, 24, Color(0.05, 0.05, 0.05, 0.55), 4.0)
+		else:
+			draw_circle(sq_center(t), 6.0, Color(0.05, 0.08, 0.06, 0.5))
 	# 판 테두리 · 좌표
 	draw_rect(Rect2(BX - 2, BY - 2, SQ * 8 + 4, SQ * 8 + 4), C_DIM, false, 2.0)
 	for k in 8:
 		txt(Vector2(BX + k * SQ + 2, BY + 8 * SQ - 2), "abcdefgh"[k], 11, Color(0.05, 0.1, 0.08, 0.6))
 	for i in 64:
 		var p := b.sq[i]
-		if p == "" or (not game.anim.is_empty() and game.anim["to"] == i):
+		if p == "" or (not game.anim.is_empty() and game.anim["to"] == i) or (dragging and i == drag_from):
 			continue
 		_piece(sq_rect(i).position, p)
+		var mt: Dictionary = b.meta.get(i, {})
+		if mt.get("wing", false):
+			draw_string(piece_font, sq_rect(i).position + Vector2(2, 14), "✧", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.7, 0.95, 1.0))
 	if not game.anim.is_empty():
 		var a: Dictionary = game.anim
 		var t: float = ease(a["t"], -2.0)
 		var pos: Vector2 = sq_rect(a["from"]).position.lerp(sq_rect(a["to"]).position, t)
 		_piece(pos, b.sq[a["to"]] if b.sq[a["to"]] != "" else a["p"])
+	if dragging and drag_from >= 0 and b.sq[drag_from] != "":
+		_piece(hover - Vector2(SQ, SQ) * 0.5, b.sq[drag_from])
 
 func _piece(pos: Vector2, p: String, scale_k: float = 1.0) -> void:
 	var white := Board.is_white(p)
@@ -184,60 +242,10 @@ func _draw_eval() -> void:
 	txt(Vector2(4, BY - 6), label, 11, C_ACCENT)
 
 func _draw_side() -> void:
-	var x := 448.0
-	var y := 70.0
 	if game.state == Game.St.SHOP:
-		_draw_shop_side(x, y)
-		return
-	var st := T.s("your_move") if game.state == Game.St.PLAY else ""
-	var col := C_TEXT
-	if game.state == Game.St.THINK:
-		st = T.s("thinking") + ".".repeat(int(game.state_t * 3.0) % 4)
-		col = C_RED
-	txt(Vector2(x, y), st, 22, col)
-	y += 30
-	txt(Vector2(x, y), "%s %d  ·  %s ● %d" % [T.s("moves_left"), game.moves_used, T.s("earned"), game.earned], 11, C_DIM)
-	y += 28
-	var k := 0
-	for line in T.s("pays").split("\n"):
-		txt(Vector2(x, y + k * 16), line, 11, C_DIM)
-		k += 1
-	if game.state == Game.St.PLAY:
-		button(Rect2(x, 400, 90, 22), T.s("resign"), "resign")
-	if game.engine_note != "":
-		txt(Vector2(x, 380), game.engine_note, 11, C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
-
-## 상점: 고른 내 기물의 업그레이드
-func _draw_shop_side(x: float, y: float) -> void:
-	var rs := game.run
-	txt(Vector2(x, y), T.s("shop"), 22, C_ACCENT)
-	y += 26
-	var sel := game.shop_sel
-	if sel < 0:
-		var k := 0
-		for line in T.s("shop_hint").split("\n"):
-			txt(Vector2(x, y + k * 16), line, 11, C_DIM)
-			k += 1
+		SidePanel.shop(self)
 	else:
-		var cur: String = rs.army[sel]
-		_piece(Vector2(x, y - 6), cur.to_upper(), 0.7)
-		txt(Vector2(x + 38, y + 16), "%s  %s" % [Board.sq_name(sel), Pieces.name_of(cur, T.lang)], 11, C_TEXT)
-		y += 40
-		var ups := rs.upgrades_for(sel)
-		if ups.is_empty():
-			txt(Vector2(x, y + 12), T.s("no_up"), 11, C_DIM)
-		for id in ups:
-			var to := rs.item_letter(id)
-			var r := Rect2(x, y, 176, 64)
-			var can := rs.can_buy(id, sel)
-			draw_rect(r, Color(0.05, 0.10, 0.08))
-			draw_rect(r, C_ACCENT if can else C_DIM, false, 1.0)
-			_piece(r.position + Vector2(2, 2), to.to_upper(), 0.7)
-			txt(r.position + Vector2(40, 18), Pieces.name_of(to, T.lang), 11, C_TEXT)
-			txt(r.position + Vector2(40, 34), T.desc(to), 9, C_DIM)
-			button(Rect2(r.position.x + 40, r.position.y + 40, 70, 18), "● %d" % rs.price(id), "up:" + id, can)
-			y += 70
-	button(Rect2(x, 400, 150, 24), T.s("try_again") + " ▶", "continue")
+		SidePanel.play(self)
 
 func _draw_machine() -> void:
 	var s := game.machine_line.substr(0, int(game.machine_shown))
@@ -257,7 +265,7 @@ func _draw_intro() -> void:
 func _draw_result() -> void:
 	var r := _panel()
 	txt(Vector2(r.position.x, r.position.y + 130), T.s("win") if game.result_win else T.s("lose"), 44, C_ACCENT if game.result_win else C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	if not game.result_win:
+	if not game.result_win or game.result_reason == "king_taken":
 		txt(Vector2(r.position.x, r.position.y + 170), T.s(game.result_reason), 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	txt(Vector2(r.position.x, r.position.y + 200), "%s  ● %d" % [T.s("earned"), game.earned], 16, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	button(Rect2(r.get_center().x - 60, r.position.y + 230, 120, 28), T.s("continue"), "next")

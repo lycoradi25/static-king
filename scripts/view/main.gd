@@ -1,6 +1,8 @@
 extends Node2D
 ## 시작점: 방 (Room) + TV 화면 (SubViewport 속 TvScreen) + 흐름 (Game) + 효과음 (Sfx) 을 잇는다.
-## 시험용 실행 인자 (디버그 빌드만): -- --shot=out/a.png --wait=3 --scene=play|shop|result|intro|boot --buy=n_h@g1 --select=g1 --moves=e2e4,...
+## 시험용 실행 인자 (디버그 빌드만): -- --shot=out/a.png --wait=3 --scene=play|shop|result|intro|boot
+##   --buy=n_nrider@g1 (산 것) · --army=g1:forkrider,e2:mortar (칸에 바로) · --select=g1 · --moves=e2e4,...
+##   --fuse=fuse_nuke@e2:d2,f2 (합체 고르는 중) · --hover=x,y (마우스 자리) · --drag=g1:f3 (끌어서 두기)
 
 var room: Room
 var vp: SubViewport
@@ -69,7 +71,12 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 		"static": room.noise = maxf(room.noise, d.get("amt", 0.8))
 		"glow": room.glow = maxf(room.glow, d.get("amt", 1.0))
 		"flash": screen.flash = 1.0
-		"pop": screen.add_pop(d.get("sq", -1), d.get("text", ""))
+		"pop":
+			var dl: float = d.get("delay", 0.0)
+			if dl > 0.0:
+				get_tree().create_timer(dl).timeout.connect(func() -> void: screen.add_pop(d.get("sq", -1), d.get("text", "")))
+			else:
+				screen.add_pop(d.get("sq", -1), d.get("text", ""))
 		"sfx":
 			if d.has("delay"):
 				get_tree().create_timer(d["delay"]).timeout.connect(func() -> void: sfx.play(d["k"]))
@@ -78,10 +85,12 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
-		screen.hover = room.screen_to_content(e.position)
-	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		screen.motion(room.screen_to_content(e.position))
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		var p := room.screen_to_content(e.position)
-		if p.x >= 0 and p.y >= 0 and p.x <= TvScreen.W and p.y <= TvScreen.H:
+		if not e.pressed:
+			screen.release(p)
+		elif p.x >= 0 and p.y >= 0 and p.x <= TvScreen.W and p.y <= TvScreen.H:
 			screen.click(p)
 	elif e is InputEventKey and e.pressed and e.keycode == KEY_F11:
 		var w := get_window()
@@ -101,9 +110,17 @@ func _shot_flow() -> void:
 			for pair in str(_args["buy"]).split(","):
 				var bits := pair.split("@")
 				game.run.buy(bits[0], Board.name_to_sq(bits[1]))
+		if _args.has("army"):
+			for pair in str(_args["army"]).split(","):
+				var bits := pair.split(":")
+				if bits[1] == "-":
+					game.run.army.erase(Board.name_to_sq(bits[0]))
+				else:
+					game.run.army[Board.name_to_sq(bits[0])] = bits[1]
 		game.run.coins = int(_args.get("coins", 23))
 		game.start_stage()
 		game.state = Game.St.PLAY
+		game.powers.show(Monsters.on_start(game.board))
 		for m in str(_args.get("moves", "")).split(",", false):
 			game._do_move(m, game.board.white_to_move)
 			for i in 100:
@@ -114,6 +131,27 @@ func _shot_flow() -> void:
 			game._open_shop()
 		if _args.has("select"):
 			game.click_square(Board.name_to_sq(_args["select"]))
+		if _args.has("fuse"):
+			var fb := str(_args["fuse"]).split("@")
+			var fc := fb[1].split(":")
+			game.shop_sel = Board.name_to_sq(fc[0])
+			game.fuse = {"id": fb[0], "core": game.shop_sel, "picks": []}
+			if fc.size() > 1:
+				for n in fc[1].split(",", false):
+					game.click_square(Board.name_to_sq(n))
+		if _args.has("drag"):
+			# --drag=g1:f3 = 마우스로 끌어서 두기 (누름 → 움직임 → 놓음)
+			var dg := str(_args["drag"]).split(":")
+			var a := screen.sq_center(Board.name_to_sq(dg[0]))
+			var z := screen.sq_center(Board.name_to_sq(dg[1]))
+			screen.click(a)
+			screen.motion(a.lerp(z, 0.5))
+			screen.motion(z)
+			screen.release(z)
+			print("DRAG ", game.last_move)
+		if _args.has("hover"):
+			var hv := str(_args["hover"]).split(",")
+			screen.hover = Vector2(float(hv[0]), float(hv[1]))
 		match scene:
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
 			"intro": game.start_stage()

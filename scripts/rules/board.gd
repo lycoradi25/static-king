@@ -3,6 +3,8 @@ extends RefCounted
 ## 체스판 규칙 (요정 기물 포함). Node 를 쓰지 않음 → 시험 · 봇에서 그대로 씀.
 ## 칸 번호 = file + rank*8 (a1 = 0, h8 = 63). 수 = UCI 글 ("e2e4", "e7e8q").
 ## 승급은 퀸만. 캐슬링은 진짜 룩 (R/r) 이 제자리에 있을 때만.
+## 칸 글자 = 기물 이름 (pieces.cfg). 처음 기물은 한 글자, 나머지는 낱말 (백 = 대문자). FEN 에서는 "(LANCE)" 처럼 괄호.
+## meta = 칸마다 이 판 동안의 기물 상태 (더한 걸음 · 남은 횟수 …, 기물과 같이 움직임) · flags = 판 전체 상태 (기절 · 거미줄 …)
 
 var sq: Array[String] = []
 var white_to_move := true
@@ -10,6 +12,8 @@ var castle := ""          # "KQkq" 의 일부
 var ep := -1              # 앙파상으로 잡을 수 있는 칸
 var halfmove := 0
 var fullmove := 1
+var meta := {}            # 칸 → {"walks": [걸음 글], "uses": n, …}
+var flags := {}           # "frozen": [칸] · "web": [칸] · "rage": n · "king_only": bool …
 
 static func from_fen(fen: String) -> Board:
 	var b := Board.new()
@@ -19,12 +23,21 @@ static func from_fen(fen: String) -> Board:
 	var rows := f[0].split("/")
 	for r in 8:
 		var file := 0
-		for ch in rows[r]:
+		var row := rows[r]
+		var k := 0
+		while k < row.length():
+			var ch := row[k]
 			if ch.is_valid_int():
 				file += int(ch)
+			elif ch == "(":
+				var e := row.find(")", k)
+				b.sq[file + (7 - r) * 8] = row.substr(k + 1, e - k - 1)
+				file += 1
+				k = e
 			else:
 				b.sq[file + (7 - r) * 8] = ch
 				file += 1
+			k += 1
 	b.white_to_move = f.size() < 2 or f[1] == "w"
 	b.castle = f[2] if f.size() > 2 and f[2] != "-" else ""
 	b.ep = name_to_sq(f[3]) if f.size() > 3 and f[3] != "-" else -1
@@ -46,7 +59,7 @@ func to_fen() -> String:
 				if empty > 0:
 					s += str(empty)
 					empty = 0
-				s += p
+				s += p if p.length() == 1 else "(" + p + ")"
 		if empty > 0:
 			s += str(empty)
 		rows.append(s)
@@ -68,6 +81,8 @@ func copy() -> Board:
 	b.ep = ep
 	b.halfmove = halfmove
 	b.fullmove = fullmove
+	b.meta = meta.duplicate(true)
+	b.flags = flags.duplicate(true)
 	return b
 
 static func sq_name(i: int) -> String:
@@ -116,24 +131,21 @@ func attacked(i: int, by_white: bool) -> bool:
 			return true
 	return false
 
-## j 칸 기물 p 가 닿는 칸들 (자기 편 막힘 무시 — 잡기 판단용, 막힌 칸까지 포함)
+## j 칸 기물 p 가 노리는 칸들 (잡을 수 있는 칸 · 자기 편 막힘 무시 — 잡기 판단용)
 func _reach(j: int, p: String) -> Array[int]:
-	var out: Array[int] = []
-	var f := j % 8
-	var r := j / 8
-	for part in Pieces.parts(p):
-		var dirs: Array = part[0]
-		var slide: bool = part[1]
-		for d in dirs:
-			var nf: int = f + d[0]
-			var nr: int = r + d[1]
-			while nf >= 0 and nf < 8 and nr >= 0 and nr < 8:
-				var t := nf + nr * 8
-				out.append(t)
-				if not slide or sq[t] != "":
-					break
-				nf += d[0]
-				nr += d[1]
+	return _walks(j, p)["cap"]
+
+## j 칸 기물 p 의 걸음 (기본 + 이 판에 더한 걸음): {"quiet": [...], "cap": [...]}
+func _walks(j: int, p: String) -> Dictionary:
+	var w := is_white(p)
+	var out: Dictionary = Betza.reach(sq, j, Pieces.walk(p), w)
+	var m: Dictionary = meta.get(j, {})
+	for extra in m.get("walks", []):
+		var e: Dictionary = Betza.reach(sq, j, str(extra), w)
+		for k in ["quiet", "cap"]:
+			for t in e[k]:
+				if not t in out[k]:
+					out[k].append(t)
 	return out
 
 func in_check() -> bool:
@@ -168,7 +180,7 @@ func is_dead_draw() -> bool:
 			extra.append(p)
 	if extra.is_empty():
 		return true
-	return extra.size() == 1 and extra[0].to_lower() in ["n", "b"]
+	return extra.size() == 1 and extra[0].to_lower() in ["n", "b", "fers", "camel", "zebra", "hopper"]
 
 ## 이 편에 킹만 남음 (메이트를 걸 수 없음)
 func only_king(white: bool) -> bool:
@@ -207,9 +219,21 @@ func _pseudo() -> Array[String]:
 			continue
 		if p.to_lower() == "p":
 			_pawn_moves(out, i, w)
+			# 날개 같은 더한 걸음 (끝 줄이면 승급)
+			var mw: Array = meta.get(i, {}).get("walks", [])
+			for extra in mw:
+				var e: Dictionary = Betza.reach(sq, i, str(extra), w)
+				for t in e["quiet"] + e["cap"]:
+					if (t in e["quiet"] and sq[t] == "") or (sq[t] != "" and is_white(sq[t]) != w and t in e["cap"]):
+						var mv := sq_name(i) + sq_name(t) + ("q" if t / 8 == (7 if w else 0) else "")
+						if not mv in out:
+							out.append(mv)
 			continue
-		for t in _reach(i, p):
-			if sq[t] == "" or is_white(sq[t]) != w:
+		var wk := _walks(i, p)
+		for t in wk["quiet"]:
+			out.append(sq_name(i) + sq_name(t))
+		for t in wk["cap"]:
+			if sq[t] != "" and is_white(sq[t]) != w:
 				out.append(sq_name(i) + sq_name(t))
 		if p.to_lower() == "k":
 			_castles(out, i, w)
@@ -260,6 +284,7 @@ func _apply(m: String) -> void:
 	# 앙파상
 	if low == "p" and to == ep:
 		sq[to + (-8 if is_white(p) else 8)] = ""
+		meta.erase(to + (-8 if is_white(p) else 8))
 		cap = true
 	# 캐슬링: 룩도 옮김
 	if low == "k" and abs(to - from) == 2:
@@ -271,6 +296,10 @@ func _apply(m: String) -> void:
 			sq[from - 4] = ""
 	sq[to] = p
 	sq[from] = ""
+	meta.erase(to)
+	if meta.has(from):
+		meta[to] = meta[from]
+		meta.erase(from)
 	if m.length() > 4:
 		var promo := m[4]
 		sq[to] = promo.to_upper() if is_white(p) else promo

@@ -1,92 +1,95 @@
 class_name Pieces
 extends RefCounted
-## 기물 행마표. 글자 하나 = 기물 하나 (대문자 = 백 = 우리, 소문자 = 흑 = 기계).
-## 걸음 = [dx, dy, 미끄러짐]. 미끄러짐 = 막힐 때까지 그 방향으로 계속 (룩 · 비숍 · 나이트라이더).
-## 요정 기물 글자는 엔진 변형 설정 (variant_ini) 과 꼭 같아야 한다.
+## 기물표 = data/pieces.cfg. 칸에 놓이는 이름 (code) = 소문자 (흑) / 대문자 (백). 처음 기물은 한 글자 (p n b r q k).
+## 걸음은 Betza 글 하나 → 우리 규칙 (betza.gd) 과 엔진 (variant_ini) 이 같은 글을 씀.
+## 엔진 글자: 판마다 내 군대에 있는 걸음만 골라 빈 글자에 붙임 (엔진 글자 수 한계 때문).
 
-const ORTH: Array = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-const DIAG: Array = [[1, 1], [1, -1], [-1, 1], [-1, -1]]
-const KNIGHT: Array = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]
+const DATA := "res://data/pieces.cfg"
+const FREE := "acdefghijlmostuvwxyz"   # 엔진에 붙일 글자 (p n b r q k 빼고)
 
-## 글자 → 걸음 묶음 ([방향들, 미끄러짐])
-static func parts(letter: String) -> Array:
-	match letter.to_lower():
-		"n": return [[KNIGHT, false]]
-		"b": return [[DIAG, true]]
-		"r": return [[ORTH, true]]
-		"q": return [[ORTH, true], [DIAG, true]]
-		"k": return [[ORTH, false], [DIAG, false]]
-		"a": return [[ORTH, true], [DIAG, true], [KNIGHT, false]]   # 아마존 = 퀸 + 나이트
-		"h": return [[DIAG, true], [KNIGHT, false]]                 # 아크비숍 = 비숍 + 나이트
-		"c": return [[ORTH, true], [KNIGHT, false]]                 # 챈슬러 = 룩 + 나이트
-		"i": return [[KNIGHT, true]]                                # 나이트라이더 = 나이트 걸음을 줄지어
-		"m": return [[DIAG, true], [ORTH, false]]                   # 드래곤 비숍 = 비숍 + 앞뒤옆 한 칸
-		# 괴물 (걸음은 요정 기물과 같고 능력이 더 있음 → scripts/rules/monsters.gd)
-		"f": return parts("i")                                      # 갈래 기수
-		"g": return parts("c")                                      # 공성탑
-		"w": return parts("a")                                      # 검은 여왕
-	return []
+static var _cfg: ConfigFile
+static var _emap := {}      # 걸음 글 → 엔진 글자
+static var _eini := ""
+static var _vnum := 0
 
-## 괴물 → 엔진이 아는 기물 글자 (엔진은 걸음만 알고 능력은 모름)
-static func engine_letter(letter: String) -> String:
-	var m := {"f": "i", "g": "c", "w": "a"}
-	var low := letter.to_lower()
-	if not m.has(low):
-		return letter
-	return m[low].to_upper() if letter == letter.to_upper() else m[low]
+static func cfg() -> ConfigFile:
+	if _cfg == null:
+		_cfg = ConfigFile.new()
+		_cfg.load(DATA)
+	return _cfg
 
-static func is_monster(letter: String) -> bool:
-	return letter.to_lower() in ["f", "g", "w"]
+static func _val(code: String, key: String, def: Variant = "") -> Variant:
+	return cfg().get_value(code.to_lower(), key, def)
 
-## 잡았을 때 받는 돈
-static func value(letter: String) -> int:
-	match letter.to_lower():
-		"p": return 1
-		"n", "b": return 3
-		"r": return 5
-		"q": return 9
-		"i", "m": return 5
-		"h": return 7
-		"c": return 8
-		"a": return 12
-		"f": return 7
-		"g": return 11
-		"w": return 15
-	return 0
+static func exists(code: String) -> bool:
+	return cfg().has_section(code.to_lower())
 
-## 화면 글자 (체스 기호) — 요정 기물은 바탕 기호 + 작은 표시
-static func glyph(letter: String) -> String:
-	match letter.to_lower():
+static func all_codes() -> PackedStringArray:
+	return cfg().get_sections()
+
+static func walk(code: String) -> String:
+	return str(_val(code, "walk", ""))
+
+static func tier(code: String) -> int:
+	return int(_val(code, "tier", 0))
+
+static func value(code: String) -> int:
+	return int(_val(code, "value", 0))
+
+static func ability_text(code: String, lang: int) -> String:
+	return str(_val(code, "ab" if lang == 0 else "ab_en", ""))
+
+static func desc(code: String, lang: int) -> String:
+	return str(_val(code, "desc" if lang == 0 else "desc_en", ""))
+
+static func name_of(code: String, lang: int) -> String:
+	return str(_val(code, "name" if lang == 0 else "en", "?"))
+
+static func is_monster(code: String) -> bool:
+	return tier(code) >= 3
+
+## 화면 기호 (체스 기호)
+static func glyph(code: String) -> String:
+	match str(_val(code, "look", "p")):
 		"k": return "♚"
-		"q", "a", "w": return "♛"
-		"r", "c", "g": return "♜"
-		"b", "h", "m": return "♝"
-		"n", "i", "f": return "♞"
-		"p": return "♟"
-	return "?"
+		"q": return "♛"
+		"r": return "♜"
+		"b": return "♝"
+		"n": return "♞"
+	return "♟"
 
-## 요정 기물에 붙는 작은 표시 기호 ("" = 없음)
-static func badge(letter: String) -> String:
-	match letter.to_lower():
-		"a", "h", "c": return "♞"
-		"i": return "∞"
-		"m": return "✚"
-		"f": return "⚔"
-		"g": return "✦"
-		"w": return "☠"
-	return ""
+static func badge(code: String) -> String:
+	return str(_val(code, "badge", ""))
 
-const NAMES := {
-	"p": ["폰", "Pawn"], "n": ["나이트", "Knight"], "b": ["비숍", "Bishop"], "r": ["룩", "Rook"],
-	"q": ["퀸", "Queen"], "k": ["킹", "King"], "a": ["아마존", "Amazon"], "h": ["아크비숍", "Archbishop"],
-	"c": ["챈슬러", "Chancellor"], "i": ["나이트라이더", "Nightrider"], "m": ["드래곤 비숍", "Dragon Bishop"],
-	"f": ["갈래 기수", "Fork Rider"], "g": ["공성탑", "Siege Tower"], "w": ["검은 여왕", "Black Queen"],
-}
+# ---------- 엔진 ----------
+## 이번 판 엔진 설정을 만든다. codes = 판에 나올 수 있는 백 기물 이름들. 돌려줌: [변형 이름, ini 글]
+static func build_engine(codes: Array) -> Array:
+	_emap.clear()
+	_vnum += 1
+	var name := "sk%d" % _vnum
+	var lines: Array[String] = ["[%s:chess]" % name]
+	var n := 0
+	for c in codes:
+		var low := str(c).to_lower()
+		if low in ["p", "n", "b", "r", "q", "k"]:
+			continue
+		var w := walk(low)
+		if w == "" or _emap.has(w) or n >= FREE.length():
+			continue
+		_emap[w] = FREE[n]
+		n += 1
+		lines.append("customPiece%d = %s:%s" % [n, FREE[n - 1], w])
+	lines.append("promotionPieceTypes = q")
+	_eini = "\n".join(lines) + "\n"
+	return [name, _eini]
 
-static func name_of(letter: String, lang: int) -> String:
-	var n: Array = NAMES.get(letter.to_lower(), ["?", "?"])
-	return n[lang]
-
-## Fairy-Stockfish 변형 설정. 보통 체스 + 요정 기물 5종 (글자는 위와 같음)
-static func variant_ini() -> String:
-	return "[staticking:chess]\namazon = a\narchbishop = h\nchancellor = c\ncustomPiece1 = i:NN\ncustomPiece2 = m:BW\npromotionPieceTypes = qrbn\n"
+## 칸 이름 → 엔진 글자 (괴물도 걸음만). 모르는 걸음이면 모양이 닮은 처음 기물.
+static func engine_letter(code: String) -> String:
+	var low := code.to_lower()
+	var white := code == code.to_upper()
+	var out := low
+	if not low in ["p", "n", "b", "r", "q", "k"]:
+		out = _emap.get(walk(low), str(_val(low, "look", "p")))
+		if out == "k":
+			out = "q"
+	return out.to_upper() if white else out
