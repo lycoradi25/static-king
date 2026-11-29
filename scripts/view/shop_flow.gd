@@ -69,6 +69,11 @@ func press(id: String) -> void:
 				var before := rs.snapshot()
 				if rs.fuse(g.fuse["id"], g.fuse["core"], g.fuse["picks"]):
 					undo.append(before)
+					# 희생의 제단: 합체마다 돈 + 잡기 돈 쌓임
+					var alt := Charms.on_fuse(rs)
+					if alt > 0:
+						rs.add(alt)
+						g.fx.emit("charm", {"hits": Charms.slots_of(rs, "altar"), "labels": ["+%d" % alt]})
 					var core: int = g.fuse["core"]
 					g.fuse = {}
 					g.fx.emit("shake", {"amt": 12.0})
@@ -78,6 +83,18 @@ func press(id: String) -> void:
 			g.fuse = {}
 		"undo":
 			do_undo()
+		"reroll":
+			var before4 := rs.snapshot()
+			if rs.reroll():
+				undo.append(before4)
+				g.fx.emit("sfx", {"k": "click"})
+				g.fx.emit("static", {"amt": 0.4})
+		"slot":
+			var before5 := rs.snapshot()
+			if rs.buy_slot():
+				undo.append(before5)
+				g.fx.emit("sfx", {"k": "coin"})
+				g.fx.emit("glow", {"amt": 0.5})
 		"continue":
 			g.fuse = {}
 			undo.clear()
@@ -94,10 +111,10 @@ func press(id: String) -> void:
 					undo.append(before2)
 					g.fx.emit("sfx", {"k": "coin"})
 					g.fx.emit("glow", {"amt": 0.6})
-					g.fx.emit("charm", {"hits": [rs.charms.size() - 1]})
+					g.fx.emit("charm", {"hits": [rs.charms.size() - 1], "labels": ["NEW"]})
 			elif id.begins_with("sell:"):
 				var before3 := rs.snapshot()
-				if rs.sell_charm(int(id.substr(5))) > 0:
+				if rs.sell_charm(int(id.substr(5))) >= 0:
 					undo.append(before3)
 					g.fx.emit("sfx", {"k": "coin"})
 			elif id.begins_with("cleft:") or id.begins_with("cright:"):

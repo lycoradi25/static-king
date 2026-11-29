@@ -81,11 +81,17 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 		"charm":
 			# 부적이 터짐 → 벽의 스티커가 흔들림
 			var dl2: float = d.get("delay", 0.0)
-			for i in d.get("hits", []):
-				if dl2 > 0.0:
-					get_tree().create_timer(dl2).timeout.connect(func() -> void: room.hit(i))
+			var hs: Array = d.get("hits", [])
+			var ls: Array = d.get("labels", [])
+			for k in hs.size():
+				var i: int = hs[k]
+				var lb: String = ls[k] if k < ls.size() else ""
+				# 여러 부적이 터지면 차례로 (클로버핏처럼 하나씩)
+				var at := dl2 + 0.12 * k
+				if at > 0.0:
+					get_tree().create_timer(at).timeout.connect(func() -> void: room.hit(i, lb))
 				else:
-					room.hit(i)
+					room.hit(i, lb)
 		"sfx":
 			if d.has("delay"):
 				get_tree().create_timer(d["delay"]).timeout.connect(func() -> void: sfx.play(d["k"]))
@@ -188,6 +194,10 @@ func _shot_flow() -> void:
 			screen.motion(z)
 			screen.release(z)
 			print("DRAG ", game.last_move)
+		if _args.has("charmhit"):
+			# --charmhit = 부적이 터지는 모습 (차례로)
+			_on_fx("charm", {"hits": [0, 1, 2], "labels": ["+2", "+3", "×3"]})
+			_on_fx("pop", {"sq": Board.name_to_sq("d5"), "text": "+15"})
 		if _args.has("mouse"):
 			var mv := str(_args["mouse"]).split(",")
 			room.mouse = Vector2(float(mv[0]), float(mv[1]))

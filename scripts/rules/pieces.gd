@@ -93,3 +93,7 @@ static func engine_letter(code: String) -> String:
 		if out == "k":
 			out = "q"
 	return out.to_upper() if white else out
+
+## 생김새 갈래 (p · n · b · r · q · k): 부적 (기병대 · 공성 · 순례자) 이 씀
+static func look(code: String) -> String:
+	return str(_val(code.to_lower(), "look", "p"))

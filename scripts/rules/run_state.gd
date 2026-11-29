@@ -21,6 +21,9 @@ var enemy_next := {}               # {"sq": 칸, "id": 업그레이드 id, "in":
 var enemy_last: Array = []         # 방금 강화한 것 [칸, 전 이름, 새 이름] (소개 화면용)
 var charms: Array[String] = []     # 부적 칸 (왼쪽부터, data/charms.cfg)
 var offers: Array[String] = []     # 이번 상점에 나온 부적
+var stacks := {}                   # 쌓이는 부적의 수 (패배의 기억 · 희생의 제단)
+var slots := 3                     # 부적 칸 (사서 늘림)
+var rerolls := 0                   # 이번 상점에서 다시 뽑은 횟수 (값이 오름)
 var rng := RandomNumberGenerator.new()
 var _tree := ConfigFile.new()
 
@@ -28,6 +31,7 @@ func _init(seed_value: int = 1) -> void:
 	rng.seed = seed_value
 	_tree.load(TREE)
 	coins = int(_tree.get_value("run", "start_coins", 0))
+	slots = int(_tree.get_value("run", "charm_slots", 3))
 	var b := Board.from_fen(START)
 	for i in 64:
 		var p := b.sq[i]
@@ -70,7 +74,7 @@ func _plan_enemy() -> void:
 	keys.sort()
 	for i in keys:
 		for id in next_of(enemy[i]):
-			if Pieces.tier(item_letter(id)) <= 2:
+			if Pieces.tier(item_letter(id)) <= 2 and not checks_at_start(i, item_letter(id), false):
 				cands.append([i, id])
 	if cands.is_empty():
 		enemy_next = {}
@@ -158,7 +162,17 @@ func item_from(id: String) -> String:
 	return str(_tree.get_value(id, "from", ""))
 
 func can_buy(id: String, i: int) -> bool:
-	return army.has(i) and army[i] == item_from(id) and coins >= price(id)
+	return army.has(i) and army[i] == item_from(id) and coins >= price(id) and not checks_at_start(i, item_letter(id))
+
+## 이 칸에 이 기물을 두면 판 처음부터 상대 킹을 노리나 (예: e2 대포 → e7 폰 너머 e8 킹 = 첫 수에 메이트).
+## 그런 업그레이드 · 합체 · 기계 강화는 막음 (11-30 봇 시뮬레이션에서 찾음). white = 내 기물이면 true
+func checks_at_start(i: int, code: String, white: bool = true, removed: Array = []) -> bool:
+	var b := Board.from_fen(start_fen())
+	for j in removed:
+		b.sq[j] = ""
+	b.sq[i] = code.to_upper() if white else code.to_lower()
+	var k := b.king_sq(not white)
+	return k >= 0 and b.attacked(k, white)
 
 func buy(id: String, i: int) -> bool:
 	if not can_buy(id, i):
@@ -215,7 +229,7 @@ func can_pick(id: String, core_sq: int, picks: Array, i: int) -> bool:
 
 func can_fuse(id: String, core_sq: int, picks: Array) -> bool:
 	return army.has(core_sq) and army[core_sq] == fuse_core(id) and mats_left(id, picks).is_empty() \
-		and picks.size() == mats(id).size() and coins >= price(id)
+		and picks.size() == mats(id).size() and coins >= price(id) and not checks_at_start(core_sq, item_letter(id), true, picks)
 
 ## 합체: 중심 칸 = 큰 괴물, 재료 칸들 = 군대에서 사라짐 (영구)
 func fuse(id: String, core_sq: int, picks: Array) -> bool:
@@ -264,24 +278,67 @@ func lose() -> void:
 	roll_offers()
 
 # ---------- 부적 ----------
-## 상점에 부적을 새로 늘어놓음 (두 번째 상점부터, 가진 것 · 하드 전용 빼고)
+## 상점에 부적을 새로 늘어놓음 (두 번째 상점부터, 가진 것 · 하드 전용 빼고). 희귀도마다 나올 무게 = [run] rarity_*
 func roll_offers() -> void:
 	offers.clear()
+	rerolls = 0
 	if games < int(cfg("charm_from_game", 3)):
 		return
+	_fill_offers()
+
+func _fill_offers() -> void:
+	offers.clear()
 	var pool: Array[String] = []
 	for id in Charms.all():
 		if not id in charms and (hard or not bool(Charms.val(id, "hard_only", false))):
 			pool.append(id)
 	for k in mini(int(cfg("charm_offers", 3)), pool.size()):
-		offers.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+		var total := 0
+		for id in pool:
+			total += int(cfg("rarity_" + Charms.rarity(id), 10))
+		var pick := rng.randi_range(1, maxi(1, total))
+		var at := 0
+		for j in pool.size():
+			pick -= int(cfg("rarity_" + Charms.rarity(pool[j]), 10))
+			if pick <= 0:
+				at = j
+				break
+		offers.append(pool.pop_at(at))
+
+## 다시 뽑기: 값 = reroll_price + 이번 상점에서 뽑은 횟수
+func reroll_price() -> int:
+	return int(cfg("reroll_price", 2)) + rerolls
+
+func reroll() -> bool:
+	if offers.is_empty() and games < int(cfg("charm_from_game", 3)):
+		return false
+	if coins < reroll_price():
+		return false
+	coins -= reroll_price()
+	rerolls += 1
+	_fill_offers()
+	return true
+
+## 부적 칸 늘리기 (charm_slots_max 까지)
+func slot_price() -> int:
+	return int(round(float(cfg("slot_price", 12)) * pow(float(cfg("price_growth", 1.3)), slots - int(cfg("charm_slots", 3)))))
+
+func can_buy_slot() -> bool:
+	return slots < int(cfg("charm_slots_max", 5)) and coins >= slot_price()
+
+func buy_slot() -> bool:
+	if not can_buy_slot():
+		return false
+	coins -= slot_price()
+	slots += 1
+	return true
 
 func charm_price(id: String) -> int:
 	var base := float(Charms.val(id, "price", 5))
-	return maxi(1, int(round(base * pow(float(cfg("price_growth", 1.3)), bought))))
+	return int(round(base * pow(float(cfg("price_growth", 1.3)), bought)))
 
 func can_buy_charm(id: String) -> bool:
-	return id in offers and charms.size() < int(cfg("charm_slots", 3)) and coins >= charm_price(id)
+	return id in offers and charms.size() < slots and coins >= charm_price(id)
 
 func buy_charm(id: String) -> bool:
 	if not can_buy_charm(id):
@@ -290,16 +347,37 @@ func buy_charm(id: String) -> bool:
 	charms.append(id)
 	offers.erase(id)
 	bought += 1
+	# 악마의 계약: 사는 순간 기계 기물 하나가 강화
+	if id == "devil":
+		enemy_upgrade_now()
 	return true
 
-## 팔기 = 처음 값의 절반을 돌려받고 칸을 비움
+## 팔기 = 처음 값의 절반을 돌려받고 칸을 비움. 돌려줌 = 받은 돈 (못 팔면 -1)
 func sell_charm(idx: int) -> int:
-	if idx < 0 or idx >= charms.size():
-		return 0
+	if idx < 0 or idx >= charms.size() or not Charms.can_sell(charms[idx]):
+		return -1
 	var back := int(Charms.val(charms[idx], "price", 5)) / 2
 	coins += back
+	stacks.erase(charms[idx])
 	charms.remove_at(idx)
 	return back
+
+## 지금 바로 기계 기물 하나 강화 (악마의 계약). 하드 모드 예고와 겹치지 않는 칸
+func enemy_upgrade_now() -> void:
+	var cands: Array = []
+	var keys := enemy.keys()
+	keys.sort()
+	for i in keys:
+		if not enemy_next.is_empty() and int(enemy_next["sq"]) == i:
+			continue
+		for id in next_of(enemy[i]):
+			if Pieces.tier(item_letter(id)) <= 2 and not checks_at_start(i, item_letter(id), false):
+				cands.append([i, id])
+	if cands.is_empty():
+		return
+	var c: Array = cands[rng.randi_range(0, cands.size() - 1)]
+	enemy_last = [c[0], enemy[c[0]], item_letter(c[1])]
+	enemy[c[0]] = item_letter(c[1])
 
 ## 부적 자리 바꾸기 (금 테는 바로 다음 칸 부적을 키움)
 func move_charm(idx: int, d: int) -> void:
@@ -314,7 +392,8 @@ func move_charm(idx: int, d: int) -> void:
 ## 지금 상태 (되돌리기 · 하드 모드로 넘기기)
 func snapshot() -> Dictionary:
 	return {"coins": coins, "army": army.duplicate(), "bought": bought, "charms": charms.duplicate(), "offers": offers.duplicate(),
-		"games": games, "hard": hard, "enemy": enemy.duplicate(), "enemy_next": enemy_next.duplicate(), "rng": rng.state}
+		"games": games, "hard": hard, "enemy": enemy.duplicate(), "enemy_next": enemy_next.duplicate(), "rng": rng.state,
+		"stacks": stacks.duplicate(), "slots": slots, "rerolls": rerolls, "enemy_last": enemy_last.duplicate()}
 
 func restore(d: Dictionary) -> void:
 	coins = int(d.get("coins", coins))
@@ -335,6 +414,10 @@ func restore(d: Dictionary) -> void:
 	enemy_next = (d.get("enemy_next", enemy_next) as Dictionary).duplicate()
 	if d.has("rng"):
 		rng.state = int(d["rng"])
+	stacks = (d.get("stacks", stacks) as Dictionary).duplicate()
+	slots = int(d.get("slots", slots))
+	rerolls = int(d.get("rerolls", rerolls))
+	enemy_last = (d.get("enemy_last", enemy_last) as Array).duplicate()
 
 ## 이번 판에 나올 수 있는 백 기물 이름 (엔진 설정용): 군대 + 판 중에 바뀌는 것 (영웅 → 아마존)
 func engine_codes() -> Array:

@@ -32,9 +32,11 @@ var tree_node := ""          # 트리에서 누른 기물 ("" = 맨 위)
 var earned := 0              # 이번 판에 번 돈
 var banked := 0              # 이번 판에 저금한 돈 (지면 안 잃음)
 var banks := 0               # 이번 판 저금 횟수
+var caps_n := 0              # 이번 판 잡은 수 (눈덩이)
 var lost := 0                # 이번 판 지고 잃은 돈
 var comfort := 0             # 첫 판 위로금
 var resign_t := -1.0         # 기권 한 번 누른 때 (3초 안에 또 누르면 기권)
+var broken: Array[String] = []   # 이번 판 끝에 사라진 부적 (시한폭탄)
 var tactics_seen := {}       # 이번 판에 이미 돈 준 전술
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
 var engine_note := ""
@@ -44,6 +46,8 @@ var powers: Powers
 var shop: ShopFlow
 var tut: Tutorial
 var has_carry := false       # 하드 모드로 이어 갈 군대가 저장돼 있나
+var ev_log: Array = []       # 돈 사건 기록 (시뮬레이션용, tests/econ.gd 가 켬)
+var logging := false
 
 func _ready() -> void:
 	rng.seed = int(Time.get_unix_time_from_system())
@@ -102,8 +106,10 @@ func start_stage() -> void:
 	earned = 0
 	banked = 0
 	banks = 0
+	caps_n = 0
 	lost = 0
 	comfort = 0
+	broken.clear()
 	resign_t = -1.0
 	bonus = {}
 	seen.clear()
@@ -111,6 +117,13 @@ func start_stage() -> void:
 	eval_target = 0.0
 	eval_mate = 0
 	say("start")
+	# 판 시작 돈 (이자 · 진화의 표): 저금한 돈으로 셈 (지면 안 잃음)
+	var st := Charms.on_start(run)
+	if int(st["n"]) > 0:
+		var n := Charms.final(run, st["n"])
+		run.add(n)
+		fx.emit("pop", {"sq": -1, "text": "%s +%d" % [T.s("charm_start"), n], "delay": 1.0})
+		fx.emit("charm", {"hits": st["hits"], "labels": st["labels"], "delay": 1.0})
 	fx.emit("static", {"amt": 0.9})
 	fx.emit("sfx", {"k": "static"})
 	go_state(St.INTRO)
@@ -170,6 +183,16 @@ func _do_move(m: String, mine: bool) -> void:
 		fx.emit("sfx", {"k": "check"})
 		fx.emit("flash", {})
 	if not mine:
+		if cap != "":
+			# 유리 대포: 내 기물을 잃을 때마다 벌금
+			var fine := mini(run.coins, Charms.on_lost_piece(run))
+			if fine > 0:
+				run.coins -= fine
+				earned -= fine
+				fx.emit("pop", {"sq": to, "text": "-%d" % fine})
+				fx.emit("charm", {"hits": Charms.slots_of(run, "glass"), "labels": ["-%d" % fine]})
+		if logging and cap != "":
+			ev_log.append({"k": "lost", "v": Pieces.value(cap), "moves": moves_used})
 		powers.show(Monsters.after_black(before, board, m), 1)
 		_after_move(false)
 		return
@@ -177,10 +200,13 @@ func _do_move(m: String, mine: bool) -> void:
 	var again := not bonus.is_empty()
 	moves_used += 1
 	tut.on_move()
+	if logging and cap != "":
+		ev_log.append({"k": "cap", "v": Pieces.value(cap) * mult, "mover": mover, "look": Pieces.look(mover), "moves": moves_used, "again": again, "eval": eval_target})
 	if cap != "":
 		# 주 수입 = 잡기 (부적: 현상금 · 큰 사냥 · 폰의 꿈 · 연쇄 · 늦은 밤)
-		var c := Charms.capture(run, Pieces.value(cap) * mult, {"mover": mover, "moves": moves_used, "again": again})
-		_pay(to, "", c["n"], 0.0, c["hits"])
+		caps_n += 1
+		var c := Charms.capture(run, Pieces.value(cap) * mult, {"mover": mover, "look": Pieces.look(mover), "moves": moves_used, "again": again, "k": caps_n, "eval": eval_target})
+		_pay(to, "", c["n"], 0.0, c["hits"], c["labels"])
 		if rng.randf() < 0.5:
 			say("capture")
 	var evs := Monsters.after_white(before, board, m)
@@ -242,8 +268,10 @@ func _tactics(before: Board, m: String, mover: String, mult: int) -> void:
 		var n: int = t[1] * mult
 		if mover == "tsarina" and t[0] in ["check", "disc_check"]:
 			n *= 3
+		if logging:
+			ev_log.append({"k": "tac", "kind": t[0], "v": n, "moves": moves_used})
 		var c := Charms.tactic(run, t[0], n)
-		_pay(t[2], T.s(t[0]), c["n"], 0.12 * k, c["hits"])
+		_pay(t[2], T.s(t[0]), c["n"], 0.12 * k, c["hits"], c["labels"])
 		k += 1
 
 ## 저금: bank_every 수마다 이번 판에 번 돈이 안전해지고, 버팀 돈 (1, 2, 3 …) 을 받음.
@@ -253,26 +281,36 @@ func _bank() -> void:
 	if moves_used % every != 0:
 		return
 	banks += 1
-	var c := Charms.bank_pay(run, banks)
-	_pay(-1, T.s("survive"), c["n"], 0.25, c["hits"])
+	if logging:
+		ev_log.append({"k": "bank", "n": banks, "moves": moves_used, "pieces": _my_count()})
+	var c := Charms.bank_pay(run, banks, _my_count())
+	_pay(-1, T.s("survive"), c["n"], 0.25, c["hits"], c["labels"])
 	banked = earned
 	fx.emit("pop", {"sq": -1, "text": T.s("banked"), "delay": 0.0})
 	fx.emit("glow", {"amt": 0.5})
+
+func _my_count() -> int:
+	var n := 0
+	for p in board.sq:
+		if p != "" and Board.is_white(p) and p != "K":
+			n += 1
+	return n
 
 ## 저금까지 남은 수
 func to_bank() -> int:
 	var every := Charms.bank_every(run)
 	return every - moves_used % every
 
-func _pay(sq_i: int, label: String, n: int, delay: float = 0.0, hits: Array = []) -> void:
+func _pay(sq_i: int, label: String, n: int, delay: float = 0.0, hits: Array = [], labels: Array = []) -> void:
 	if n <= 0:
 		return
+	n = Charms.final(run, n)
 	run.add(n)
 	earned += n
 	fx.emit("pop", {"sq": sq_i, "text": ("%s +%d" % [label, n]).strip_edges(), "delay": delay})
 	fx.emit("sfx", {"k": "coin", "delay": 0.15 + delay})
 	if not hits.is_empty():
-		fx.emit("charm", {"hits": hits, "delay": delay})
+		fx.emit("charm", {"hits": hits, "labels": labels, "delay": delay})
 
 ## 판이 끝났나 (끝났으면 true)
 func _check_end(mine: bool) -> bool:
@@ -350,13 +388,24 @@ func _finish(white_won: bool, reason: String) -> void:
 	bonus = {}
 	if not white_won:
 		# 저금 안 한 돈의 일부를 잃음 (보험 부적 = 0)
-		lost = mini(run.coins, int(ceil((earned - banked) * Charms.loss_pct(run) / 100.0)))
+		var pct := Charms.loss_pct(run)
+		var at_risk := earned - banked
+		lost = clampi(int(ceil(at_risk * pct / 100.0)), 0, run.coins)
 		run.coins -= lost
+		# 보험금
+		var ins := Charms.insurance_pay(run)
+		if ins > 0:
+			run.add(ins)
+			fx.emit("pop", {"sq": -1, "text": "%s +%d" % [Charms.name_of("insurance", T.lang), ins], "delay": 0.4})
+			fx.emit("charm", {"hits": Charms.slots_of(run, "insurance"), "labels": ["+%d" % ins], "delay": 0.4})
 		# 첫 판 위로금: 무엇이든 하나는 살 수 있게
 		if run.games == 1 and not run.hard:
 			comfort = maxi(0, int(run.cfg("first_comfort", 5)) - run.coins)
 			run.coins += comfort
 	tut.on_result(white_won)
+	broken = Charms.on_end(run, white_won)
+	if logging:
+		ev_log.append({"k": "end", "moves": moves_used, "win": white_won, "earned": earned, "banked": banked, "reason": reason})
 	go_state(St.RESULT)
 	if white_won:
 		fx.emit("sfx", {"k": "win"})

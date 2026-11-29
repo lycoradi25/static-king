@@ -152,6 +152,8 @@ static func _node_side(s: TvScreen, y: float) -> void:
 	elif id != "" and not id.begins_with("fuse_"):
 		s.button(Rect2(X, y, 120, 20), "%s ● %d" % [T.s("buy"), rs.price(id)], "up:" + id, rs.can_buy(id, g.shop_sel))
 		y += 26
+		if rs.checks_at_start(g.shop_sel, node):
+			y += s.para(Vector2(X, y + 10), T.s("blocked_start"), 11, TvScreen.C_RED, WD, 2)
 	elif fus_id == "":
 		var pth := rs.path_to(node)
 		s.para(Vector2(X, y + 10), T.s("first") + " " + " → ".join(_names(pth)), 11, TvScreen.C_DIM, WD, 3)

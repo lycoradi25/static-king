@@ -28,6 +28,7 @@ var mouse := Vector2(-1, -1)
 var overlay: Control              # TV 화면 위 (부적 설명)
 var _tip := -1
 var _hit: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 부적이 터진 뒤 흔들림 (칸마다)
+var _labels: Array[String] = ["", "", "", "", "", ""]     # 터질 때 스티커 옆에 뜨는 글 ("+3" · "×2")
 
 func _ready() -> void:
 	font = load("res://assets/fonts/Galmuri11-Bold.ttf")
@@ -207,9 +208,10 @@ func _draw_body() -> void:
 	body.draw_rect(Rect2(gl.position, Vector2(gl.size.x, gl.size.y * 0.18)), Color(1, 1, 1, 0.025))
 
 ## 부적이 터짐 (main.gd 가 부름)
-func hit(i: int) -> void:
+func hit(i: int, label: String = "") -> void:
 	if i >= 0 and i < _hit.size():
 		_hit[i] = 1.0
+		_labels[i] = label
 
 ## 부적 칸 i 의 스티커 자리 (TV 오른쪽 벽, 위에서 아래로)
 func charm_rect(i: int) -> Rect2:
@@ -223,7 +225,7 @@ func charm_rect(i: int) -> Rect2:
 func _draw_charms(t: Rect2, k: float) -> void:
 	if run == null:
 		return
-	var slots := int(run.cfg("charm_slots", 3))
+	var slots := run.slots
 	if run.charms.is_empty() and run.offers.is_empty():
 		return
 	var tip := -1
@@ -250,6 +252,10 @@ func _draw_charms(t: Rect2, k: float) -> void:
 			if r.has_point(mouse):
 				tip = i
 		body.draw_set_transform(Vector2.ZERO)
+		if h > 0.0 and i < _labels.size() and _labels[i] != "":
+			var lp := Vector2(r.end.x - 6 * k, r.position.y + 6 * k - (1.0 - h) * 26 * k)
+			body.draw_string_outline(font, lp, _labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, int(20 * maxf(0.8, k)), 5, Color(0.05, 0.03, 0.02, h))
+			body.draw_string(font, lp, _labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, int(20 * maxf(0.8, k)), Color(1.0, 0.9, 0.4, h))
 	_tip = tip
 
 ## 부적 설명 (TV 화면보다 위에 그림)

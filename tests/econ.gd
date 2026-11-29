@@ -9,6 +9,7 @@ func _init() -> void:
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	var g := Game.new()
 	root.add_child(g)
+	g.logging = true
 	var w := FishEngine.new()
 	root.add_child(w)
 	w.start()
@@ -16,6 +17,7 @@ func _init() -> void:
 		await create_timer(0.05).timeout
 		if g.engine.available() and w.available():
 			break
+	g.tut.step = ""
 	g.engine.think_ms = int(args.get("black_ms", 200))
 	w.think_ms = int(args.get("white_ms", 20))
 	var mode: String = args.get("white", "fish")
@@ -39,6 +41,7 @@ func _init() -> void:
 			for pair in str(args["army"]).split(","):
 				var b2 := pair.split(":")
 				g.run.army[Board.name_to_sq(b2[0])] = b2[1]
+		g.ev_log.append({"k": "start", "army": str(args.get("army", "")), "white": mode})
 		g.start_stage()
 		var v := Pieces.build_engine(g.run.engine_codes())
 		w.set_variant(v[0], v[1])
@@ -87,6 +90,10 @@ func _init() -> void:
 		lens.append("%d%s" % [plies, "W" if g.result_win else ""])
 		print("GAME %d moves=%d earned=%d %s" % [gi, plies, g.run.coins - c0, g.result_reason])
 	print("ECON ", tot, " by=", by, " lens=", lens)
+	if args.has("log"):
+		var f := FileAccess.open(str(args["log"]), FileAccess.WRITE)
+		f.store_string(JSON.stringify(g.ev_log))
+		f.close()
 	quit(0)
 
 ## 사람 비슷한 욕심쟁이: 잡을 수 있으면 비싼 것, 아니면 체크 30%, 아니면 아무 수

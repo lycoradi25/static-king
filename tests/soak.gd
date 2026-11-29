@@ -27,6 +27,11 @@ func _init() -> void:
 			g.run = RunState.new(r.randi())
 			for k in a:
 				g.run.army[Board.name_to_sq(k)] = a[k]
+			# 부적도 아무거나 5개 (부적 코드가 판 중에 오류 없이 도는지)
+			var pool := Array(Charms.all())
+			g.run.slots = 5
+			for c in 5:
+				g.run.charms.append(pool.pop_at(r.randi_range(0, pool.size() - 1)))
 			g.start_stage()
 			g.go_state(Game.St.PLAY)
 			g.powers.show(Monsters.on_start(g.board))

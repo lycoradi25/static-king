@@ -40,7 +40,7 @@
 
 ## 5. 시험과 확인
 - 규칙 · 엔진: `tools/test.sh` (엔진 시험은 node 가 있을 때 · 화면 흐름 `tests/flow.gd` · 괴물 군대로 오래 두기 `tests/soak.gd`)
-- 돈 재기: `godot --headless --path . -s res://tests/econ.gd -- --white=fish|greedy --games=6`
+- 돈 재기: `godot --headless --path . -s res://tests/econ.gd -- --white=fish|greedy --games=6 --log=out/a.json` → 부적 시뮬레이션 `tests/charm_sim.gd -- --logs=out/a.json --builds` (결과 = `docs/부적_시뮬레이션.md`)
 - 화면: `tools/shot.sh out/a.png --scene=play|shop|result|intro|boot --army=g1:forkrider --moves=e2e4 --select=g1 --fuse=fuse_nuke@e2:d2 --drag=g1:f3 --node=nuke --hard=4 --unlock --charms=bounty,frame --offers --tut --earned=14 --mouse=x,y --lang=0` (scene 에 end 도) → 그림을 직접 열어 본다
 - Claude 페이지판: `tools/build_page.sh` (한 스레드 엔진 · 파일 나눔)
 - 웹판: `tools/build_web.sh` → `build/web/` → `python tools/serve_web.py build/web 8000` (엔진에 COOP/COEP 머리말이 필요)

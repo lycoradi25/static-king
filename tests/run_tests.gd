@@ -199,12 +199,12 @@ func _run_state() -> void:
 	check("트리 이름 = 기물표에 다 있음", bad.is_empty(), str(bad))
 	var all_br := x.branches("p")
 	check("폰 진화 트리 → 핵폭탄 폰까지", all_br.any(func(pth: Array) -> bool: return pth.back() == "nuke"), str(all_br.size()))
-	# 합체: e2 박격포 + d2 · f2 창병 희생 → 핵폭탄 폰
+	# 합체: d2 박격포 + c2 · e2 창병 희생 → 핵폭탄 폰 (e2 는 처음부터 킹을 노려서 중심으로 못 씀)
 	var fz := RunState.new(2)
 	fz.coins = 500
-	var e2 := Board.name_to_sq("e2")
-	var d2 := Board.name_to_sq("d2")
-	var f2 := Board.name_to_sq("f2")
+	var e2 := Board.name_to_sq("d2")
+	var d2 := Board.name_to_sq("c2")
+	var f2 := Board.name_to_sq("e2")
 	fz.army[e2] = "mortar"
 	fz.army[d2] = "lance"
 	fz.army[f2] = "lance"
@@ -247,9 +247,9 @@ func _run_state() -> void:
 	cr.charms.assign(["bounty", "frame"])
 	check("금 테: 왼쪽 부적은 안 키움", Charms.capture(cr, 1, {})["n"] == 2)
 	cr.charms.assign(["twofork", "megaphone"])
-	check("쌍갈래 포크 ×2 · 확성기 체크 +2", Charms.tactic(cr, "fork", 3)["n"] == 6 and Charms.tactic(cr, "check", 1)["n"] == 3)
+	check("쌍갈래 포크 ×3 · 확성기 체크 +3", Charms.tactic(cr, "fork", 3)["n"] == 9 and Charms.tactic(cr, "check", 1)["n"] == 4)
 	cr.charms.assign(["hourglass", "piggy", "insurance"])
-	check("모래시계: 저금 10 → 7수", Charms.bank_every(cr) == 7)
+	check("모래시계: 저금 10 → 8수", Charms.bank_every(cr) == 8)
 	check("저금통: k번째 저금 = k + 2", Charms.bank_pay(cr, 3)["n"] == 5)
 	check("보험: 잃는 몫 0%", Charms.loss_pct(cr) == 0 and Charms.loss_pct(RunState.new(1)) == 50)
 	var pr := RunState.new(3)
@@ -293,6 +293,67 @@ func _run_state() -> void:
 			changed += 1
 	check("하드로 이어 가기: 군대 · 돈 · 부적 그대로", h2.army[8] == "lance" and h2.coins == 77 and h2.charms == ["bounty"])
 	check("하드로 이어 가기: 기계가 미리 강화 2개", changed == 2, str(h2.enemy))
+
+	# 처음부터 킹을 노리는 자리 막기 (e2 대포 → 첫 수 메이트, 11-30 시뮬레이션에서 찾음)
+	var ck := RunState.new(1)
+	ck.coins = 500
+	ck.army[Board.name_to_sq("e2")] = "lance"
+	ck.army[Board.name_to_sq("d2")] = "lance"
+	check("e2 창병 → 대포 폰은 못 삼 (e8 킹을 노림)", not ck.can_buy("lance_pcannon", Board.name_to_sq("e2")))
+	check("d2 창병 → 대포 폰은 됨", ck.can_buy("lance_pcannon", Board.name_to_sq("d2")))
+	var hk := RunState.new(7)
+	hk.set_hard()
+	var bad_e := 0
+	for t in 40:
+		hk.lose()
+		var hkb := Board.from_fen(hk.start_fen())
+		if hkb.attacked(hkb.king_sq(true), false):
+			bad_e += 1
+	check("하드: 기계 강화가 처음부터 내 킹을 노리지 않음 (40판)", bad_e == 0, str(hk.enemy))
+	# 새 부적 (11-30 둘째): 모양 · 눈덩이 · 모임 · 무지개 · 쌓임 · 행운 · 저주 · 한 번 · 악마
+	var nr := RunState.new(3)
+	nr.charms.assign(["cavalry", "siege"])
+	check("기병대: 나이트 모양 +4 · 공성은 룩만", Charms.capture(nr, 1, {"look": "n"})["n"] == 5 and Charms.capture(nr, 1, {"look": "r"})["n"] == 5 and Charms.capture(nr, 1, {"look": "b"})["n"] == 1)
+	nr.charms.assign(["snowball"])
+	check("눈덩이: 6번째 잡기 +2", Charms.capture(nr, 1, {"k": 6})["n"] == 3)
+	nr.charms.assign(["guild", "bounty", "siege"])
+	check("사냥꾼 모임: 사냥 3개 = +3 (현상금 +1 더)", Charms.capture(nr, 1, {})["n"] == 5)
+	nr.charms.assign(["rainbow", "piggy", "twofork"])
+	check("무지개: 갈래 3 = +2", Charms.capture(nr, 1, {})["n"] == 3)
+	nr.charms.assign(["scar"])
+	Charms.on_end(nr, false)
+	Charms.on_end(nr, false)
+	check("패배의 기억: 2번 지면 저금 +1 더", Charms.bank_pay(nr, 1)["n"] == 2 and nr.stacks["scar"] == 2)
+	nr.charms.assign(["timebomb", "bounty"])
+	var gone := Charms.on_end(nr, true)
+	check("시한폭탄: 판 끝에 사라짐", gone == ["timebomb"] and nr.charms == ["bounty"])
+	nr.charms.assign(["cursedcoin"])
+	check("저주받은 동전: 잡기 ×2 · 지면 저금 안 한 돈 전부", Charms.capture(nr, 3, {})["n"] == 6 and Charms.loss_pct(nr) == 100)
+	nr.charms.assign(["devil"])
+	check("악마의 계약: 돈 ×1.5 · 못 팖", Charms.final(nr, 4) == 6 and nr.sell_charm(0) == -1)
+	nr.charms.assign(["interest", "evolution"])
+	nr.coins = 37
+	nr.bought = 7
+	check("이자 +6 (37원, 최대) · 진화의 표 +7 (7번 삼)", Charms.on_start(nr)["n"] == 13)
+	nr.charms.assign(["dice", "horseshoe"])
+	var hits := 0
+	for t in 400:
+		if Charms.capture(nr, 1, {})["n"] == 3:
+			hits += 1
+	check("주사위 + 편자: 약 1/2 확률로 ×3", hits > 150 and hits < 250, str(hits))
+	var dv := RunState.new(8)
+	dv.coins = 100
+	dv.offers.assign(["devil"])
+	var before_e := dv.enemy.duplicate()
+	check("악마의 계약 사면 기계 기물 하나 강화", dv.buy_charm("devil") and dv.enemy != before_e and dv.enemy_last.size() == 3)
+	var rr := RunState.new(9)
+	rr.games = 3
+	rr.coins = 10
+	rr.roll_offers()
+	var o1 := rr.offers.duplicate()
+	check("다시 뽑기: 2원 → 다음은 3원", rr.reroll() and rr.coins == 8 and rr.reroll_price() == 3 and rr.offers.size() == 3, str(o1) + str(rr.offers))
+	rr.coins = 100
+	check("칸 늘리기 3 → 4", rr.buy_slot() and rr.slots == 4)
 	var hr := RunState.new(3)
 	hr.army[d2] = "hero"
 	check("영웅이 있으면 엔진에 아마존도", "amazon" in hr.engine_codes())

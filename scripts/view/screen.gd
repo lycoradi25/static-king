@@ -300,6 +300,12 @@ func _draw_result() -> void:
 	if game.lost > 0:
 		txt(Vector2(r.position.x, y), T.s("lost_line") % game.lost, 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 16
+	if not game.broken.is_empty():
+		var nm: Array[String] = []
+		for id in game.broken:
+			nm.append(Charms.name_of(id, T.lang))
+		txt(Vector2(r.position.x, y), T.s("broken") % ", ".join(nm), 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		y += 16
 	if game.comfort > 0:
 		txt(Vector2(r.position.x, y), T.s("comfort") % game.comfort, 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 16
