@@ -160,6 +160,28 @@ func is_mate() -> bool:
 func is_stalemate() -> bool:
 	return not in_check() and legal_moves().is_empty()
 
+## 둘 다 메이트할 기물이 없음 (킹 대 킹 · 킹+나이트/비숍 하나 대 킹) → 무승부
+func is_dead_draw() -> bool:
+	var extra: Array[String] = []
+	for p in sq:
+		if p != "" and p.to_lower() != "k":
+			extra.append(p)
+	if extra.is_empty():
+		return true
+	return extra.size() == 1 and extra[0].to_lower() in ["n", "b"]
+
+## 이 편에 킹만 남음 (메이트를 걸 수 없음)
+func only_king(white: bool) -> bool:
+	for p in sq:
+		if p != "" and is_white(p) == white and p.to_lower() != "k":
+			return false
+	return true
+
+## 같은 판 세기용 열쇠 (수 번호 빼고)
+func position_key() -> String:
+	var f := to_fen().split(" ")
+	return " ".join(f.slice(0, 4))
+
 func play(m: String) -> bool:
 	if not m in legal_moves():
 		return false

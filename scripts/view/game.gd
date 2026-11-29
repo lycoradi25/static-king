@@ -30,6 +30,7 @@ var keep_pick: Array[String] = []
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
 var engine_note := ""
 var queen_charge := 1        # 검은 여왕 두 번 두기 (단계마다 1)
+var seen := {}               # 같은 판 몇 번 나왔나 (세 번 = 무승부)
 
 func _ready() -> void:
 	rng.seed = int(Time.get_unix_time_from_system())
@@ -77,6 +78,7 @@ func start_stage() -> void:
 	last_move = ""
 	moves_used = 0
 	queen_charge = 1
+	seen.clear()
 	eval_target = 0.0
 	eval_mate = 0
 	say("start")
@@ -164,6 +166,18 @@ func _after_move(mine: bool) -> void:
 		return
 	if board.is_stalemate():
 		_finish(false, "stalemate")
+		return
+	# 무승부 · 이길 길 없음 → 바로 끝냄 (11-29 사용자 "무승부 되는 상황이 되면 빨리 끝내는 거")
+	if board.is_dead_draw():
+		_finish(false, "dead_draw")
+		return
+	if board.only_king(true):
+		_finish(false, "no_army")
+		return
+	var key := board.position_key()
+	seen[key] = int(seen.get(key, 0)) + 1
+	if seen[key] >= 3:
+		_finish(false, "repetition")
 		return
 	if mine:
 		if moves_left() <= 0:

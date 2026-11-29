@@ -39,6 +39,11 @@ func _rules() -> void:
 	check("아마존 나이트 걸음 체크", am.in_check())
 	var mate := Board.from_fen("4k3/4Q3/4K3/8/8/8/8/8 b - - 0 1")
 	check("메이트 알아봄", mate.is_mate())
+	check("킹 대 킹 = 무승부", Board.from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").is_dead_draw())
+	check("킹+나이트 대 킹 = 무승부", Board.from_fen("4k3/8/8/8/8/8/8/3NK3 b - - 0 1").is_dead_draw())
+	check("킹+룩 대 킹 ≠ 무승부", not Board.from_fen("4k3/8/8/8/8/8/8/3RK3 b - - 0 1").is_dead_draw())
+	check("킹+폰 대 킹 ≠ 무승부", not Board.from_fen("4k3/8/8/8/8/8/3P4/4K3 b - - 0 1").is_dead_draw())
+	check("백 킹만 남음", Board.from_fen("4k3/6pp/8/8/8/8/8/4K3 w - - 0 1").only_king(true))
 	var promo := Board.from_fen("7k/P7/8/8/8/8/8/K7 w - - 0 1")
 	check("승급 = 퀸", "a7a8q" in promo.legal_moves())
 

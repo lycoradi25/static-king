@@ -201,7 +201,10 @@ func _draw_side() -> void:
 	var row := 0
 	for base in rs.upgrades:
 		_piece(Vector2(x, y + row * 34), str(rs.upgrades[base]).to_upper(), 0.7)
-		txt(Vector2(x + 38, y + row * 34 + 22), Pieces.name_of(rs.upgrades[base], T.lang), 11, C_TEXT)
+		var here: bool = str(rs.upgrades[base]).to_upper() in game.board.sq
+		txt(Vector2(x + 38, y + row * 34 + (16 if not here else 22)), Pieces.name_of(rs.upgrades[base], T.lang), 11, C_TEXT if here else C_DIM)
+		if not here:
+			txt(Vector2(x + 38, y + row * 34 + 30), "(%s)" % T.s("not_here"), 9, C_DIM)
 		row += 1
 	for xb in rs.extras:
 		_piece(Vector2(x, y + row * 34), rs.current(xb).to_upper(), 0.7)

@@ -68,8 +68,16 @@ func candidates() -> Array[String]:
 			out.append(id)
 	return out
 
+## 다음 판에 그 기물이 있어야 강화를 보여 줌 (없는 기물 강화는 사도 안 보여서 헷갈림, 11-29 사용자 "드래곤 비숍 샀는데 어떻게 추가해?")
+func usable_now(id: String) -> bool:
+	if is_extra(id):
+		return true
+	var want := str(_tree.get_value(id, "from")).to_upper()
+	var b := Board.from_fen(stage_fen(stage))
+	return want in b.sq
+
 func roll_offers() -> Array[String]:
-	var pool := candidates()
+	var pool := candidates().filter(func(id: String) -> bool: return usable_now(id))
 	var out: Array[String] = []
 	var n := int(_tree.get_value("run", "shop_offers", 3))
 	while not pool.is_empty() and out.size() < n:
