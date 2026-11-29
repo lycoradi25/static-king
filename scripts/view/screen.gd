@@ -18,6 +18,7 @@ const C_ACCENT := Color(1.0, 0.78, 0.35)
 const C_RED := Color(1.0, 0.33, 0.28)
 const C_WHITE_P := Color(0.97, 0.93, 0.82)
 const C_BLACK_P := Color(0.12, 0.07, 0.08)
+const C_TUT := Color(0.55, 0.85, 1.0)      # 튜토리얼 글 · 반짝임
 
 var game: Game
 var piece_font: Font
@@ -59,10 +60,15 @@ func board_sq(pos: Vector2) -> int:
 		return -1
 	return int((pos.x - BX) / SQ) + (7 - int((pos.y - BY) / SQ)) * 8
 
-func click(pos: Vector2) -> void:
+## dbl = 두 번 누르기 (트리 기물 = 바로 사기)
+func click(pos: Vector2, dbl := false) -> void:
 	for b in _buttons:
 		if (b[0] as Rect2).has_point(pos):
-			game.press(b[1])
+			var id: String = b[1]
+			if dbl and id.begins_with("node:"):
+				game.press("buynode:" + id.substr(5))
+			elif not dbl or not id.begins_with("node:"):
+				game.press(id)
 			return
 	if game.state == Game.St.BOOT or game.state == Game.St.RESULT:
 		game.press("any")
@@ -106,6 +112,8 @@ func button(r: Rect2, label: String, id: String, enabled := true, sz := 11) -> v
 	draw_rect(r, Color(0.08, 0.16, 0.12) if not hot else Color(0.16, 0.30, 0.22))
 	draw_rect(r, C_TEXT if enabled else C_DIM, false, 1.0)
 	txt(Vector2(r.position.x, r.position.y + r.size.y / 2 + sz / 2.0 - 1), label, sz, C_TEXT if enabled else C_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	if game != null and id != "" and id == game.tut.btn():
+		draw_rect(r.grow(3), Color(C_TUT, 0.5 + 0.5 * sin(game.state_t * 6.0)), false, 2.0)
 	_buttons.append([r, id])
 
 func _draw() -> void:
@@ -143,7 +151,7 @@ func _draw_boot() -> void:
 	if fmod(t, 1.0) < 0.7 or not eng_ok:
 		txt(Vector2(0, 320), line, 11, C_ACCENT if eng_ok else C_DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
 	if game.hard_unlocked() and (eng_ok or t > 8.0):
-		button(Rect2(W / 2 - 70, 350, 140, 24), T.s("new_hard"), "new_hard")
+		button(Rect2(W / 2 - 80, 350, 160, 24), T.s("carry_on") if game.has_carry else T.s("new_hard"), "new_hard")
 	_draw_machine()
 
 ## 엔딩: 기계를 한 번 이기면 끝 → 하드 모드가 열림 (11-29 사용자)
@@ -177,6 +185,9 @@ func _draw_board() -> void:
 		draw_rect(sq_rect(game.selected), Color(1.0, 0.9, 0.4, 0.45))
 	if game.inspect >= 0 and game.inspect != game.selected and game.state == Game.St.PLAY:
 		draw_rect(sq_rect(game.inspect), Color(0.5, 0.8, 1.0, 0.3))
+	var ts := game.tut.sq()
+	if ts >= 0:
+		draw_rect(sq_rect(ts).grow(-2), Color(C_TUT, 0.55 + 0.45 * sin(game.state_t * 6.0)), false, 3.0)
 	if game.state == Game.St.SHOP:
 		if game.shop_sel >= 0:
 			draw_rect(sq_rect(game.shop_sel), Color(1.0, 0.9, 0.4, 0.45))
@@ -256,6 +267,11 @@ func _draw_side() -> void:
 		SidePanel.play(self)
 
 func _draw_machine() -> void:
+	# 튜토리얼 한 줄이 있으면 기계 대사 대신 (하늘색)
+	var tl := game.tut.line()
+	if tl != "":
+		txt(Vector2(BX, 462), "? " + tl, 11, C_TUT, HORIZONTAL_ALIGNMENT_LEFT, W - BX - 54)
+		return
 	var s := game.machine_line.substr(0, int(game.machine_shown))
 	txt(Vector2(BX, 462), "▶ " + s + ("_" if fmod(game.state_t, 0.8) < 0.4 else ""), 11, C_ACCENT)
 
@@ -280,5 +296,12 @@ func _draw_result() -> void:
 	if not game.result_win or game.result_reason == "king_taken":
 		txt(Vector2(r.position.x, r.position.y + 170), T.s(game.result_reason), 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	txt(Vector2(r.position.x, r.position.y + 200), "%s  ● %d" % [T.s("earned"), game.earned], 16, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	button(Rect2(r.get_center().x - 60, r.position.y + 230, 120, 28), T.s("continue"), "next")
+	var y := r.position.y + 220
+	if game.lost > 0:
+		txt(Vector2(r.position.x, y), T.s("lost_line") % game.lost, 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		y += 16
+	if game.comfort > 0:
+		txt(Vector2(r.position.x, y), T.s("comfort") % game.comfort, 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		y += 16
+	button(Rect2(r.get_center().x - 60, maxf(r.position.y + 236, y + 4), 120, 28), T.s("continue"), "next")
 

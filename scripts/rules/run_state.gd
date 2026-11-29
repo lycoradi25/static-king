@@ -19,6 +19,8 @@ var hard := false
 var enemy := {}                    # 칸 → 기계 기물 이름 (소문자, 킹 빼고)
 var enemy_next := {}               # {"sq": 칸, "id": 업그레이드 id, "in": 남은 판 수}
 var enemy_last: Array = []         # 방금 강화한 것 [칸, 전 이름, 새 이름] (소개 화면용)
+var charms: Array[String] = []     # 부적 칸 (왼쪽부터, data/charms.cfg)
+var offers: Array[String] = []     # 이번 상점에 나온 부적
 var rng := RandomNumberGenerator.new()
 var _tree := ConfigFile.new()
 
@@ -51,9 +53,15 @@ func start_fen() -> String:
 	return b.to_fen()
 
 # ---------- 하드 모드: 기계 강화 ----------
-func set_hard() -> void:
+## head_start = 기계가 미리 받는 강화 수 (보통 모드 군대를 이어서 갈 때, 11-30)
+func set_hard(head_start: int = 0) -> void:
 	hard = true
 	_plan_enemy()
+	for k in head_start:
+		if enemy_next.is_empty():
+			break
+		enemy_next["in"] = 1
+		_enemy_step()
 
 ## 다음 기계 강화를 미리 정함 (시드 RNG → 같은 시드 = 같은 순서)
 func _plan_enemy() -> void:
@@ -68,7 +76,7 @@ func _plan_enemy() -> void:
 		enemy_next = {}
 		return
 	var c: Array = cands[rng.randi_range(0, cands.size() - 1)]
-	enemy_next = {"sq": c[0], "id": c[1], "in": int(cfg("enemy_every", 2))}
+	enemy_next = {"sq": c[0], "id": c[1], "in": int(cfg("enemy_every", 2)) + Charms.enemy_delay(self)}
 
 func _enemy_step() -> void:
 	enemy_last = []
@@ -136,9 +144,12 @@ func next_of(code: String) -> Array[String]:
 	return out
 
 ## 값 = 처음 값 × 오름 비율^(산 수)
+## 부적 깎기 (쿠폰 · 용광로) 까지
 func price(id: String) -> int:
 	var base := float(_tree.get_value(id, "price", 0))
-	return int(round(base * pow(float(cfg("price_growth", 1.3)), bought)))
+	var p := base * pow(float(cfg("price_growth", 1.3)), bought)
+	p *= 1.0 - Charms.discount(self, id.begins_with("fuse_")) / 100.0
+	return maxi(1, int(round(p)))
 
 func item_letter(id: String) -> String:
 	return str(_tree.get_value(id, "to", ""))
@@ -250,6 +261,80 @@ func add(n: int) -> int:
 func lose() -> void:
 	games += 1
 	_enemy_step()
+	roll_offers()
+
+# ---------- 부적 ----------
+## 상점에 부적을 새로 늘어놓음 (두 번째 상점부터, 가진 것 · 하드 전용 빼고)
+func roll_offers() -> void:
+	offers.clear()
+	if games < int(cfg("charm_from_game", 3)):
+		return
+	var pool: Array[String] = []
+	for id in Charms.all():
+		if not id in charms and (hard or not bool(Charms.val(id, "hard_only", false))):
+			pool.append(id)
+	for k in mini(int(cfg("charm_offers", 3)), pool.size()):
+		offers.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+
+func charm_price(id: String) -> int:
+	var base := float(Charms.val(id, "price", 5))
+	return maxi(1, int(round(base * pow(float(cfg("price_growth", 1.3)), bought))))
+
+func can_buy_charm(id: String) -> bool:
+	return id in offers and charms.size() < int(cfg("charm_slots", 3)) and coins >= charm_price(id)
+
+func buy_charm(id: String) -> bool:
+	if not can_buy_charm(id):
+		return false
+	coins -= charm_price(id)
+	charms.append(id)
+	offers.erase(id)
+	bought += 1
+	return true
+
+## 팔기 = 처음 값의 절반을 돌려받고 칸을 비움
+func sell_charm(idx: int) -> int:
+	if idx < 0 or idx >= charms.size():
+		return 0
+	var back := int(Charms.val(charms[idx], "price", 5)) / 2
+	coins += back
+	charms.remove_at(idx)
+	return back
+
+## 부적 자리 바꾸기 (금 테는 바로 다음 칸 부적을 키움)
+func move_charm(idx: int, d: int) -> void:
+	var j := idx + d
+	if idx < 0 or j < 0 or idx >= charms.size() or j >= charms.size():
+		return
+	var t := charms[idx]
+	charms[idx] = charms[j]
+	charms[j] = t
+
+# ---------- 저장 · 되돌리기 ----------
+## 지금 상태 (되돌리기 · 하드 모드로 넘기기)
+func snapshot() -> Dictionary:
+	return {"coins": coins, "army": army.duplicate(), "bought": bought, "charms": charms.duplicate(), "offers": offers.duplicate(),
+		"games": games, "hard": hard, "enemy": enemy.duplicate(), "enemy_next": enemy_next.duplicate(), "rng": rng.state}
+
+func restore(d: Dictionary) -> void:
+	coins = int(d.get("coins", coins))
+	army = {}
+	var a: Dictionary = d.get("army", {})
+	for k in a:
+		army[int(k)] = str(a[k])
+	bought = int(d.get("bought", bought))
+	charms.assign(d.get("charms", []))
+	offers.assign(d.get("offers", []))
+	games = int(d.get("games", games))
+	hard = bool(d.get("hard", hard))
+	if d.has("enemy"):
+		enemy = {}
+		var e: Dictionary = d["enemy"]
+		for k in e:
+			enemy[int(k)] = str(e[k])
+	enemy_next = (d.get("enemy_next", enemy_next) as Dictionary).duplicate()
+	if d.has("rng"):
+		rng.state = int(d["rng"])
 
 ## 이번 판에 나올 수 있는 백 기물 이름 (엔진 설정용): 군대 + 판 중에 바뀌는 것 (영웅 → 아마존)
 func engine_codes() -> Array:

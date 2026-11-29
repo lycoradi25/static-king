@@ -23,17 +23,22 @@ static func play(s: TvScreen) -> void:
 	y += 22
 	s.txt(Vector2(X, y), "%s %d  ·  %s ● %d" % [T.s("moves_left"), g.moves_used, T.s("earned"), g.earned], 11, TvScreen.C_DIM)
 	y += 14
+	# 저금 (지면 저금 안 한 돈의 일부를 잃음): 저금까지 3수 안이면 노랗게
+	var tb := g.to_bank()
+	s.txt(Vector2(X, y), T.s("bank_line") % [g.banked, tb], 11, TvScreen.C_ACCENT if tb <= 3 and g.earned > g.banked else TvScreen.C_DIM)
+	y += 14
 	if g.inspect >= 0 and g.board.sq[g.inspect] != "":
 		info(s, Vector2(X, y), g.board.sq[g.inspect], g.board.meta.get(g.inspect, {}), 270.0)
 	else:
-		s.para(Vector2(X, y + 14), T.s("pays"), 11, TvScreen.C_DIM, WD)
-		s.para(Vector2(X, y + 90), T.s("inspect_hint"), 11, TvScreen.C_DIM, WD)
+		var h := s.para(Vector2(X, y + 14), T.s("pays") % [Charms.bank_every(g.run), Charms.loss_pct(g.run)], 11, TvScreen.C_DIM, WD)
+		s.para(Vector2(X, y + 30 + h), T.s("inspect_hint"), 11, TvScreen.C_DIM, WD)
 	if g.state == Game.St.PLAY:
 		if not g.bonus.is_empty():
 			s.button(Rect2(X, 374, 90, 22), T.s("skip_bonus"), "skip")
 		elif g.selected >= 0 and Monsters.can_press(g.board, g.selected):
 			s.button(Rect2(X, 374, 120, 22), T.s("power_" + g.board.sq[g.selected].to_lower()), "power")
-		s.button(Rect2(X, 402, 90, 22), T.s("resign"), "resign")
+		var armed := g.resign_t >= 0.0 and g.state_t - g.resign_t < 3.0
+		s.button(Rect2(X, 402, 110 if armed else 90, 22), T.s("resign_sure") if armed else T.s("resign"), "resign")
 	if g.engine_note != "":
 		s.txt(Vector2(X, 368), g.engine_note, 11, TvScreen.C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
 
@@ -116,12 +121,15 @@ static func shop(s: TvScreen) -> void:
 	s.txt(Vector2(X, y), T.s("shop"), 22, TvScreen.C_ACCENT)
 	var sel := g.shop_sel
 	if sel < 0 or not rs.army.has(sel):
-		s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
+		var h := s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
+		CharmView.shop(s, y + 22 + h)
 	else:
 		TreeView.draw(s)
 		_node_side(s, y + 12)
 	_enemy_note(s)
 	s.button(Rect2(X, 414, 150, 22), T.s("try_again") + " ▶", "continue")
+	if not g.shop.undo.is_empty():
+		s.button(Rect2(X + 154, 414, 30, 22), T.s("undo"), "undo")
 
 ## 트리에서 누른 기물: 설명 + 살 수 있으면 사기 버튼 / 합체면 재료 (하위 항목) / 멀면 가는 길
 static func _node_side(s: TvScreen, y: float) -> void:

@@ -234,6 +234,65 @@ func _run_state() -> void:
 	check("하드: 엔진에 기계 기물 걸음도", hd.enemy.values().all(func(c: String) -> bool: return c in hd.engine_codes()))
 	check("보통 모드: 기계 그대로", RunState.new(4).start_fen() == RunState.START)
 	check("기물까지 가는 길", RunState.new(1).path_to("guard") == ["p", "bero", "guard"], str(RunState.new(1).path_to("guard")))
+
+	# 부적 (11-30): 잡기 돈 · 전술 · 저금 · 손해 · 값 깎기 · 금 테
+	var cr := RunState.new(3)
+	check("부적 없음: 잡기 = 기물 값", Charms.capture(cr, 5, {})["n"] == 5)
+	cr.charms.assign(["bounty", "biggame"])
+	var cc := Charms.capture(cr, 5, {})
+	check("현상금 +1 뒤 큰 사냥 ×2 (5점 이상)", cc["n"] == 12 and cc["hits"] == [0, 1], str(cc))
+	check("큰 사냥: 3점은 그대로 (+1 만)", Charms.capture(cr, 3, {})["n"] == 4)
+	cr.charms.assign(["frame", "bounty"])
+	check("금 테: 오른쪽 부적 숫자 ×2", Charms.capture(cr, 1, {})["n"] == 3)
+	cr.charms.assign(["bounty", "frame"])
+	check("금 테: 왼쪽 부적은 안 키움", Charms.capture(cr, 1, {})["n"] == 2)
+	cr.charms.assign(["twofork", "megaphone"])
+	check("쌍갈래 포크 ×2 · 확성기 체크 +2", Charms.tactic(cr, "fork", 3)["n"] == 6 and Charms.tactic(cr, "check", 1)["n"] == 3)
+	cr.charms.assign(["hourglass", "piggy", "insurance"])
+	check("모래시계: 저금 10 → 7수", Charms.bank_every(cr) == 7)
+	check("저금통: k번째 저금 = k + 2", Charms.bank_pay(cr, 3)["n"] == 5)
+	check("보험: 잃는 몫 0%", Charms.loss_pct(cr) == 0 and Charms.loss_pct(RunState.new(1)) == 50)
+	var pr := RunState.new(3)
+	var p0 := pr.price("p_lance")
+	pr.charms.assign(["coupon"])
+	check("할인 쿠폰 -20%", pr.price("p_lance") == int(round(p0 * 0.8)), "%d → %d" % [p0, pr.price("p_lance")])
+	# 상점에 부적: 첫 상점엔 없고 두 번째부터 3개, 사면 값 오름 · 칸 3개 · 팔기
+	var sr := RunState.new(9)
+	sr.lose()
+	check("첫 상점엔 부적 없음", sr.offers.is_empty())
+	sr.lose()
+	check("두 번째 상점부터 부적 3개 (하드 전용 빼고)", sr.offers.size() == 3 and not "remote" in sr.offers, str(sr.offers))
+	sr.coins = 500
+	var b0 := sr.bought
+	var first: String = sr.offers[0]
+	check("부적 사기", sr.buy_charm(first) and sr.charms == [first] and sr.bought == b0 + 1)
+	sr.charms.assign(["bounty", "piggy", "chain"])
+	sr.offers.assign(["megaphone"])
+	check("칸이 꽉 차면 못 삼", not sr.can_buy_charm("megaphone"))
+	var c1 := sr.coins
+	check("팔기 = 처음 값 절반", sr.sell_charm(0) == 2 and sr.coins == c1 + 2 and sr.charms.size() == 2)
+	# 되돌리기 · 이어 가기 (스냅숏)
+	var ur := RunState.new(4)
+	ur.coins = 30
+	var snap := ur.snapshot()
+	ur.buy("p_lance", 8)
+	ur.restore(snap)
+	check("되돌리기: 산 것 · 돈 · 값이 돌아옴", ur.coins == 30 and ur.army[8] == "p" and ur.bought == 0)
+	var hq := RunState.new(5)
+	hq.army[8] = "lance"
+	hq.coins = 77
+	hq.charms.assign(["bounty"])
+	var carry := hq.snapshot()
+	var h2 := RunState.new(6)
+	h2.restore(carry)
+	h2.set_hard(2)
+	var changed := 0
+	var base_e := RunState.new(1).enemy
+	for k in h2.enemy:
+		if h2.enemy[k] != base_e[k]:
+			changed += 1
+	check("하드로 이어 가기: 군대 · 돈 · 부적 그대로", h2.army[8] == "lance" and h2.coins == 77 and h2.charms == ["bounty"])
+	check("하드로 이어 가기: 기계가 미리 강화 2개", changed == 2, str(h2.enemy))
 	var hr := RunState.new(3)
 	hr.army[d2] = "hero"
 	check("영웅이 있으면 엔진에 아마존도", "amazon" in hr.engine_codes())

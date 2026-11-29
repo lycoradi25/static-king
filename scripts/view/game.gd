@@ -30,17 +30,28 @@ var fuse := {}               # 합체 고르는 중: {"id", "core", "picks": [�
 var tree_root := ""          # 상점 진화 트리의 맨 위 ("" = 고른 칸의 기물)
 var tree_node := ""          # 트리에서 누른 기물 ("" = 맨 위)
 var earned := 0              # 이번 판에 번 돈
+var banked := 0              # 이번 판에 저금한 돈 (지면 안 잃음)
+var banks := 0               # 이번 판 저금 횟수
+var lost := 0                # 이번 판 지고 잃은 돈
+var comfort := 0             # 첫 판 위로금
+var resign_t := -1.0         # 기권 한 번 누른 때 (3초 안에 또 누르면 기권)
 var tactics_seen := {}       # 이번 판에 이미 돈 준 전술
 var anim := {}               # {"from": i, "to": j, "p": 글자, "t": 0..1}
 var engine_note := ""
 var bonus := {}              # 한 번 더 두기: {"sq": 칸 (-1 = 아무 기물), "left": n, "caps": 잡는 수만}
 var seen := {}               # 같은 판 몇 번 나왔나 (세 번 = 무승부)
 var powers: Powers
+var shop: ShopFlow
+var tut: Tutorial
+var has_carry := false       # 하드 모드로 이어 갈 군대가 저장돼 있나
 
 func _ready() -> void:
 	rng.seed = int(Time.get_unix_time_from_system())
 	run = RunState.new(rng.randi())
 	powers = Powers.new(self)
+	shop = ShopFlow.new(self)
+	tut = Tutorial.new(self)
+	has_carry = not Save.get_carry().is_empty()
 	engine = FishEngine.new()
 	add_child(engine)
 	engine.best_move.connect(_on_engine_move)
@@ -54,6 +65,7 @@ func say(kind: String) -> void:
 
 func _process(dt: float) -> void:
 	state_t += dt
+	tut.tick(dt)
 	machine_shown += dt * 28.0
 	eval_cp = lerpf(eval_cp, eval_target, minf(1.0, dt * 5.0))
 	if not anim.is_empty():
@@ -88,6 +100,11 @@ func start_stage() -> void:
 	last_move = ""
 	moves_used = 0
 	earned = 0
+	banked = 0
+	banks = 0
+	lost = 0
+	comfort = 0
+	resign_t = -1.0
 	bonus = {}
 	seen.clear()
 	tactics_seen.clear()
@@ -101,7 +118,7 @@ func start_stage() -> void:
 # ---------- 내 수 ----------
 func click_square(i: int) -> void:
 	if state == St.SHOP:
-		_shop_click(i)
+		shop.click(i)
 		return
 	if state != St.PLAY:
 		return
@@ -117,6 +134,7 @@ func click_square(i: int) -> void:
 		selected = i
 		targets = my_moves(i)
 		fx.emit("sfx", {"k": "click"})
+		tut.on_select()
 	else:
 		selected = -1
 		targets.clear()
@@ -156,17 +174,19 @@ func _do_move(m: String, mine: bool) -> void:
 		_after_move(false)
 		return
 	var mult := 2 if mover == "seer" else 1
+	var again := not bonus.is_empty()
 	moves_used += 1
+	tut.on_move()
 	if cap != "":
-		_pay(to, "", Pieces.value(cap) * mult)
+		# 주 수입 = 잡기 (부적: 현상금 · 큰 사냥 · 폰의 꿈 · 연쇄 · 늦은 밤)
+		var c := Charms.capture(run, Pieces.value(cap) * mult, {"mover": mover, "moves": moves_used, "again": again})
+		_pay(to, "", c["n"], 0.0, c["hits"])
 		if rng.randf() < 0.5:
 			say("capture")
 	var evs := Monsters.after_white(before, board, m)
 	powers.show(evs, mult)
 	_tactics(before, m, mover, mult)
-	var every := int(run.cfg("survive_every", 10))
-	if every > 0 and moves_used % every == 0:
-		_pay(-1, T.s("survive"), int(run.cfg("survive_bonus", 2)))
+	_bank()
 	_update_bonus(evs, to)
 	if not bonus.is_empty():
 		board.white_to_move = true
@@ -222,16 +242,37 @@ func _tactics(before: Board, m: String, mover: String, mult: int) -> void:
 		var n: int = t[1] * mult
 		if mover == "tsarina" and t[0] in ["check", "disc_check"]:
 			n *= 3
-		_pay(t[2], T.s(t[0]), n, 0.12 * k)
+		var c := Charms.tactic(run, t[0], n)
+		_pay(t[2], T.s(t[0]), c["n"], 0.12 * k, c["hits"])
 		k += 1
 
-func _pay(sq_i: int, label: String, n: int, delay: float = 0.0) -> void:
+## 저금: bank_every 수마다 이번 판에 번 돈이 안전해지고, 버팀 돈 (1, 2, 3 …) 을 받음.
+## 지면 저금 안 한 돈의 loss_pct % 를 잃음 (11-30: 잡아서 벌고, 버텨서 지킨다)
+func _bank() -> void:
+	var every := Charms.bank_every(run)
+	if moves_used % every != 0:
+		return
+	banks += 1
+	var c := Charms.bank_pay(run, banks)
+	_pay(-1, T.s("survive"), c["n"], 0.25, c["hits"])
+	banked = earned
+	fx.emit("pop", {"sq": -1, "text": T.s("banked"), "delay": 0.0})
+	fx.emit("glow", {"amt": 0.5})
+
+## 저금까지 남은 수
+func to_bank() -> int:
+	var every := Charms.bank_every(run)
+	return every - moves_used % every
+
+func _pay(sq_i: int, label: String, n: int, delay: float = 0.0, hits: Array = []) -> void:
 	if n <= 0:
 		return
 	run.add(n)
 	earned += n
 	fx.emit("pop", {"sq": sq_i, "text": ("%s +%d" % [label, n]).strip_edges(), "delay": delay})
 	fx.emit("sfx", {"k": "coin", "delay": 0.15 + delay})
+	if not hits.is_empty():
+		fx.emit("charm", {"hits": hits, "delay": delay})
 
 ## 판이 끝났나 (끝났으면 true)
 func _check_end(mine: bool) -> bool:
@@ -307,6 +348,15 @@ func _finish(white_won: bool, reason: String) -> void:
 	result_win = white_won
 	result_reason = reason
 	bonus = {}
+	if not white_won:
+		# 저금 안 한 돈의 일부를 잃음 (보험 부적 = 0)
+		lost = mini(run.coins, int(ceil((earned - banked) * Charms.loss_pct(run) / 100.0)))
+		run.coins -= lost
+		# 첫 판 위로금: 무엇이든 하나는 살 수 있게
+		if run.games == 1 and not run.hard:
+			comfort = maxi(0, int(run.cfg("first_comfort", 5)) - run.coins)
+			run.coins += comfort
+	tut.on_result(white_won)
 	go_state(St.RESULT)
 	if white_won:
 		fx.emit("sfx", {"k": "win"})
@@ -343,109 +393,91 @@ func press(id: String) -> void:
 		St.BOOT:
 			if engine.available() or state_t > 8.0:
 				if id == "new_hard" and hard_unlocked():
-					run.set_hard()
+					_start_hard(Save.get_carry())
 				start_stage()
 		St.PLAY:
 			match id:
-				"resign": _finish(false, "resigned")
+				"resign":
+					# 한 번 더 눌러야 기권 (3초 안)
+					if resign_t >= 0.0 and state_t - resign_t < 3.0:
+						_finish(false, "resigned")
+					else:
+						resign_t = state_t
 				"skip": end_bonus()
 				"power": use_power()
 		St.RESULT:
 			if result_win:
 				Save.set_flag("hard_cleared" if run.hard else "cleared")
+				# 보통 모드를 깬 군대 · 돈 · 부적은 하드 모드로 이어 감 (11-30 사용자 "하드모드 갈 때 업그레이드나 돈 저장되게")
+				if not run.hard:
+					Save.set_carry(run.snapshot())
+					has_carry = true
 				go_state(St.END)
 			else:
 				run.lose()
-				_open_shop()
+				shop.open()
 		St.SHOP:
-			_shop_press(id)
+			shop.press(id)
 		St.END:
-			if id == "new_hard" or id == "new_normal":
-				run = RunState.new(rng.randi())
-				if id == "new_hard":
-					run.set_hard()
+			if id == "new_hard":
+				_start_hard(run.snapshot() if not run.hard else Save.get_carry())
 				start_stage()
+			elif id == "new_normal":
+				run = RunState.new(rng.randi())
+				start_stage()
+
+## 하드 모드 시작: carry = 보통 모드를 깬 때의 군대 · 돈 · 부적 (없으면 처음부터). 이어 가면 기계도 미리 강화
+func _start_hard(carry: Dictionary) -> void:
+	run = RunState.new(rng.randi())
+	if carry.is_empty():
+		run.set_hard()
+		return
+	run.restore(carry)
+	run.games = 1
+	run.hard = false
+	run.enemy = RunState.new(1).enemy
+	run.offers.clear()
+	run.set_hard(int(run.cfg("enemy_head_start", 2)))
+
+## ESC · 우클릭: 열린 것을 하나씩 닫음 (11-30 사용자 "esc로 창 나간다거나")
+func back() -> void:
+	match state:
+		St.SHOP:
+			if shop.back():
+				fx.emit("sfx", {"k": "click"})
+		St.PLAY:
+			if resign_t >= 0.0:
+				resign_t = -1.0
+			elif selected >= 0 or inspect >= 0:
+				selected = -1
+				inspect = -1
+				targets.clear()
+
+## 단축키: 스페이스 · 엔터 = 다음으로 (켜기 · 소개 넘기기 · 결과 · 다시 도전)
+func key_next() -> void:
+	match state:
+		St.BOOT: press("any")
+		St.INTRO:
+			if state_t > 0.3:
+				go_state(St.PLAY)
+				powers.show(Monsters.on_start(board), 1)
+		St.RESULT: press("next")
+		St.SHOP:
+			if fuse.is_empty():
+				press("continue")
+			elif run.can_fuse(fuse["id"], fuse["core"], fuse["picks"]):
+				press("fuse_ok")
 
 ## 엔딩을 봤나 (= 하드 모드가 열림)
 func hard_unlocked() -> bool:
 	return Save.get_flag("cleared") or Save.get_flag("hard_cleared")
 
-# ---------- 상점 ----------
+# ---------- 상점 (shop_flow.gd) ----------
 func _open_shop() -> void:
-	board = Board.from_fen(run.start_fen())
-	last_move = ""
-	shop_sel = -1
-	fuse = {}
-	go_state(St.SHOP)
-
-func _shop_click(i: int) -> void:
-	fx.emit("sfx", {"k": "click"})
-	if not fuse.is_empty():
-		var picks: Array = fuse["picks"]
-		if i in picks:
-			picks.erase(i)
-		elif run.can_pick(fuse["id"], fuse["core"], picks, i):
-			picks.append(i)
-		return
-	shop_sel = i if run.army.has(i) else -1
-	tree_root = ""
-	tree_node = ""
-
-func _shop_press(id: String) -> void:
-	if id.begins_with("node:"):
-		var code := id.substr(5)
-		tree_node = code
-		# 처음 기물 (예: 폰 → 나이트) 은 접혀 있음 → 누르면 그 기물부터 나무를 다시 그림
-		if Pieces.tier(code) == 0 and code != tree_top():
-			tree_root = code
-		return
-	if id == "tree_back":
-		tree_root = ""
-		tree_node = ""
-		return
-	if id == "tree_close":
-		shop_sel = -1
-		tree_root = ""
-		tree_node = ""
-		return
-	if id.begins_with("up:") and shop_sel >= 0:
-		if run.buy(id.substr(3), shop_sel):
-			_bought(shop_sel)
-	elif id.begins_with("fuse:") and shop_sel >= 0:
-		fuse = {"id": id.substr(5), "core": shop_sel, "picks": []}
-		# 재료가 하나뿐인 칸은 미리 골라 둠 (같은 재료가 딱 필요한 만큼 있을 때)
-		for m in run.mats(fuse["id"]):
-			var have: Array[int] = []
-			for i in run.army:
-				if i != shop_sel and run.army[i] == m:
-					have.append(i)
-			if have.size() == run.mats(fuse["id"]).count(m):
-				for i in have:
-					if not i in fuse["picks"]:
-						fuse["picks"].append(i)
-	elif id == "fuse_ok" and not fuse.is_empty():
-		if run.fuse(fuse["id"], fuse["core"], fuse["picks"]):
-			var core: int = fuse["core"]
-			fuse = {}
-			fx.emit("shake", {"amt": 12.0})
-			fx.emit("static", {"amt": 0.8})
-			_bought(core)
-	elif id == "fuse_cancel":
-		fuse = {}
-	elif id == "continue":
-		fuse = {}
-		start_stage()
+	shop.open()
 
 ## 트리 맨 위 기물
 func tree_top() -> String:
 	if tree_root != "":
 		return tree_root
 	return run.army.get(shop_sel, "")
-
-func _bought(i: int) -> void:
-	tree_root = ""
-	tree_node = ""
-	board = Board.from_fen(run.start_fen())
-	fx.emit("sfx", {"k": "coin"})
-	fx.emit("glow", {"amt": 0.6})
-	fx.emit("pop", {"sq": i, "text": Pieces.name_of(run.army[i], T.lang)})

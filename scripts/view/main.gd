@@ -45,6 +45,7 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	room.coins = game.run.coins
+	room.run = game.run
 	room.note = ("기계를 이겨라\n도전 %d" if T.lang == 0 else "BEAT IT\nTRY %d") % game.run.games
 
 func _make_dust(layer: CanvasLayer) -> void:
@@ -77,24 +78,46 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 				get_tree().create_timer(dl).timeout.connect(func() -> void: screen.add_pop(d.get("sq", -1), d.get("text", "")))
 			else:
 				screen.add_pop(d.get("sq", -1), d.get("text", ""))
+		"charm":
+			# 부적이 터짐 → 벽의 스티커가 흔들림
+			var dl2: float = d.get("delay", 0.0)
+			for i in d.get("hits", []):
+				if dl2 > 0.0:
+					get_tree().create_timer(dl2).timeout.connect(func() -> void: room.hit(i))
+				else:
+					room.hit(i)
 		"sfx":
 			if d.has("delay"):
 				get_tree().create_timer(d["delay"]).timeout.connect(func() -> void: sfx.play(d["k"]))
 			else:
 				sfx.play(d["k"])
 
+## 마우스: 왼쪽 = 누르기 · 끌기 · 두 번 누르기 (트리에서 사기), 오른쪽 = 닫기 (ESC 와 같음)
+## 키: ESC 닫기 · 스페이스/엔터 다음으로 · Z/백스페이스 되돌리기 (상점) · F11 전체 화면 (11-30 사용자 "편의성 개선하자")
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
+		room.mouse = e.position
 		screen.motion(room.screen_to_content(e.position))
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		var p := room.screen_to_content(e.position)
 		if not e.pressed:
 			screen.release(p)
 		elif p.x >= 0 and p.y >= 0 and p.x <= TvScreen.W and p.y <= TvScreen.H:
-			screen.click(p)
-	elif e is InputEventKey and e.pressed and e.keycode == KEY_F11:
-		var w := get_window()
-		w.mode = Window.MODE_FULLSCREEN if w.mode != Window.MODE_FULLSCREEN else Window.MODE_WINDOWED
+			screen.click(p, e.double_click)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
+		game.back()
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_F11:
+				var w := get_window()
+				w.mode = Window.MODE_FULLSCREEN if w.mode != Window.MODE_FULLSCREEN else Window.MODE_WINDOWED
+			KEY_ESCAPE:
+				game.back()
+			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
+				game.key_next()
+			KEY_Z, KEY_BACKSPACE:
+				if game.state == Game.St.SHOP:
+					game.shop.do_undo()
 
 # ---------- 시험용 화면 찍기 ----------
 func _shot_flow() -> void:
@@ -105,6 +128,8 @@ func _shot_flow() -> void:
 		await get_tree().create_timer(0.05).timeout
 	if _args.has("unlock"):
 		Save.set_flag("cleared", true)
+	# 화면 찍기는 튜토리얼 없이 (--tut 이면 처음부터)
+	game.tut.step = "select" if _args.has("tut") else ""
 	if scene != "boot":
 		if _args.has("hard"):
 			# --hard=4 = 하드 모드 + 4판 진 뒤 (기계 강화가 2번)
@@ -124,6 +149,11 @@ func _shot_flow() -> void:
 					game.run.army.erase(Board.name_to_sq(bits[0]))
 				else:
 					game.run.army[Board.name_to_sq(bits[0])] = bits[1]
+		if _args.has("charms"):
+			game.run.charms.assign(str(_args["charms"]).split(",", false))
+		if _args.has("offers"):
+			game.run.games = maxi(game.run.games, 3)
+			game.run.roll_offers()
 		game.run.coins = int(_args.get("coins", 23))
 		game.start_stage()
 		game.state = Game.St.PLAY
@@ -158,9 +188,16 @@ func _shot_flow() -> void:
 			screen.motion(z)
 			screen.release(z)
 			print("DRAG ", game.last_move)
+		if _args.has("mouse"):
+			var mv := str(_args["mouse"]).split(",")
+			room.mouse = Vector2(float(mv[0]), float(mv[1]))
 		if _args.has("hover"):
 			var hv := str(_args["hover"]).split(",")
 			screen.hover = Vector2(float(hv[0]), float(hv[1]))
+		if _args.has("earned"):
+			game.earned = int(_args["earned"])
+			game.banked = int(_args.get("banked", 0))
+			game.run.coins += game.earned
 		match scene:
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
 			"intro": game.start_stage()

@@ -23,6 +23,11 @@ var _shake_off := Vector2.ZERO
 var body: Control
 var coins := 0                   # 책상 위 동전 더미 (돈)
 var note := ""                    # TV 에 붙은 쪽지
+var run: RunState                 # 부적 스티커 (TV 오른쪽 벽)
+var mouse := Vector2(-1, -1)
+var overlay: Control              # TV 화면 위 (부적 설명)
+var _tip := -1
+var _hit: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 부적이 터진 뒤 흔들림 (칸마다)
 
 func _ready() -> void:
 	font = load("res://assets/fonts/Galmuri11-Bold.ttf")
@@ -53,6 +58,11 @@ func setup(vp: SubViewport) -> void:
 	crt.set_shader_parameter("curve", CURVE)
 	screen_tex.material = crt
 	add_child(screen_tex)
+	overlay = Control.new()
+	overlay.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	overlay.mouse_filter = MOUSE_FILTER_IGNORE
+	overlay.draw.connect(_draw_tip)
+	add_child(overlay)
 
 func tv_rect() -> Rect2:
 	var s := size
@@ -86,6 +96,8 @@ func _process(dt: float) -> void:
 	noise = maxf(0.0, noise - dt * 1.6)
 	glow = maxf(0.0, glow - dt * 0.9)
 	led_t += dt
+	for i in _hit.size():
+		_hit[i] = maxf(0.0, _hit[i] - dt * 1.5)
 	_shake_off = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
 	if screen_tex:
 		var r := screen_rect()
@@ -99,6 +111,8 @@ func _process(dt: float) -> void:
 	room_mat.set_shader_parameter("tv_power", 0.85 + glow * 0.9 + noise * 0.4 + 0.05 * sin(led_t * 7.0))
 	room_mat.set_shader_parameter("desk_y", DESK)
 	body.queue_redraw()
+	if overlay:
+		overlay.queue_redraw()
 
 func _box(r: Rect2, col: Color, radius: float, border: Color = Color(0, 0, 0, 0), bw: int = 0, shadow: float = 0.0) -> void:
 	var sb := StyleBoxFlat.new()
@@ -187,6 +201,67 @@ func _draw_body() -> void:
 			body.draw_string(font, Vector2(8, 26 + ln * 18) * k, part, HORIZONTAL_ALIGNMENT_LEFT, 110 * k, int(11 * maxf(1.0, k)), Color(0.2, 0.12, 0.1))
 			ln += 1
 		body.draw_set_transform(Vector2.ZERO)
+	_draw_charms(t, k)
 	# 화면 유리 반사 (위쪽 엷은 빛)
 	var gl := sr.grow(-6 * k)
 	body.draw_rect(Rect2(gl.position, Vector2(gl.size.x, gl.size.y * 0.18)), Color(1, 1, 1, 0.025))
+
+## 부적이 터짐 (main.gd 가 부름)
+func hit(i: int) -> void:
+	if i >= 0 and i < _hit.size():
+		_hit[i] = 1.0
+
+## 부적 칸 i 의 스티커 자리 (TV 오른쪽 벽, 위에서 아래로)
+func charm_rect(i: int) -> Rect2:
+	var t := tv_rect()
+	var k := scale_k()
+	var w := 118.0 * k
+	var x := minf(t.end.x + 26.0 * k, size.x - w - 8.0)
+	return Rect2(x, t.position.y + (40.0 + i * 92.0) * k, w, 70.0 * k)
+
+## 부적 스티커: 갈래 색 종이 + 표시 + 이름. 마우스를 올리면 설명. 터지면 흔들리고 빛남
+func _draw_charms(t: Rect2, k: float) -> void:
+	if run == null:
+		return
+	var slots := int(run.cfg("charm_slots", 3))
+	if run.charms.is_empty() and run.offers.is_empty():
+		return
+	var tip := -1
+	for i in slots:
+		var r := charm_rect(i)
+		var h := _hit[i] if i < _hit.size() else 0.0
+		var ang := (-0.05 if i % 2 == 0 else 0.06) + sin(led_t * 40.0) * 0.06 * h
+		var c := r.get_center()
+		body.draw_set_transform(c, ang, Vector2.ONE * (1.0 + 0.12 * h))
+		var rr := Rect2(-r.size / 2.0, r.size)
+		if i >= run.charms.size():
+			body.draw_rect(rr, Color(0.6, 0.55, 0.45, 0.25), false, 2.0 * k)
+			body.draw_string(font, rr.position + Vector2(0, rr.size.y / 2 + 5 * k), T.s("charm_empty"), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, int(11 * maxf(1.0, k)), Color(0.6, 0.55, 0.45, 0.4))
+		else:
+			var id := run.charms[i]
+			var col := CharmView.group_color(id)
+			if h > 0.0:
+				body.draw_rect(rr.grow(8 * k * h), Color(col, 0.35 * h))
+			body.draw_rect(Rect2(rr.position + Vector2(4, 5) * k, rr.size), Color(0, 0, 0, 0.4))
+			body.draw_rect(rr, col.darkened(0.15))
+			body.draw_rect(rr.grow(-4 * k), col, false, 2.0 * k)
+			body.draw_string(font, rr.position + Vector2(0, 30 * k), str(Charms.val(id, "mark_en", Charms.val(id, "mark", ""))) if T.lang == 1 else str(Charms.val(id, "mark", "")), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, int(20 * maxf(0.8, k)), Color(0.12, 0.08, 0.06))
+			body.draw_string(font, rr.position + Vector2(0, 54 * k), Charms.name_of(id, T.lang), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, int(11 * maxf(0.9, k)), Color(0.15, 0.1, 0.08))
+			if r.has_point(mouse):
+				tip = i
+		body.draw_set_transform(Vector2.ZERO)
+	_tip = tip
+
+## 부적 설명 (TV 화면보다 위에 그림)
+func _draw_tip() -> void:
+	if run == null or _tip < 0 or _tip >= run.charms.size():
+		return
+	var r := charm_rect(_tip)
+	var id := run.charms[_tip]
+	var txt := Charms.desc(run, id, _tip, T.lang)
+	var w := 240.0
+	var box := Rect2(r.position.x - w - 10, r.position.y, w, 56)
+	overlay.draw_rect(box, Color(0.04, 0.05, 0.04, 0.95))
+	overlay.draw_rect(box, CharmView.group_color(id), false, 2.0)
+	overlay.draw_string(font, box.position + Vector2(10, 20), "%s · %s" % [Charms.name_of(id, T.lang), T.s("g_" + Charms.group(id))], HORIZONTAL_ALIGNMENT_LEFT, w - 20, 12, CharmView.group_color(id))
+	overlay.draw_multiline_string(font, box.position + Vector2(10, 38), txt, HORIZONTAL_ALIGNMENT_LEFT, w - 20, 11, 2, Color(0.85, 0.9, 0.85))

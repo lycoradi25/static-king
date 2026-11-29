@@ -3,6 +3,7 @@ extends RefCounted
 ## 상점 진화 트리: 판 자리에 위 → 아래 나무로 그림 (11-29 사용자 "진화 트리 조금 더 진화트리처럼 보여줘. 아래 -> 이런 식으로").
 ## 칸 하나 = 기물 상자 (기호 · 이름 · 값). 맨 위 = 지금 기물, 바로 아래 = 지금 살 수 있는 것, 그 아래 = 먼 단계 (흐리게).
 ## 합체 (큰 괴물) = 빨간 상자 + 아래에 재료 기호. 처음 기물 (폰 → 나이트) 은 접혀 있고 누르면 그 기물부터 다시 그림.
+## 한 번 누르기 = 설명, 두 번 누르기 = 사기 (screen.gd 가 "buynode:" 로 바꿈) · 돈이 모자라면 값이 빨강.
 
 const R := Rect2(50, 50, 380, 380)
 const BOX := Vector2(70, 50)
@@ -119,6 +120,8 @@ static func _node(s: TvScreen, p: Vector2, n: Array, sel: String, cur: String, t
 		sub = "● %d" % rs.price(id)
 		if can:
 			sc = TvScreen.C_ACCENT
+		elif direct:
+			sc = TvScreen.C_RED   # 돈이 모자람
 	s.txt(Vector2(r.position.x, r.position.y + 48), sub, 9, sc, HORIZONTAL_ALIGNMENT_CENTER, BOX.x)
 	# 합체: 아래에 재료 기호 "+♟+♟"
 	if fusion:

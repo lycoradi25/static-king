@@ -8,6 +8,12 @@ cd "$(dirname "$0")/.."
 out=$("$G" --headless --path . -s res://tests/run_tests.gd 2>&1)
 code=$?
 echo "$out" | grep -E "^(PASS|FAIL|SKIP|RESULT)"
+# 화면 흐름 (상점 · 되돌리기 · 저금 · 튜토리얼)
+flow=$(STATIC_KING_ENGINE=/nonexistent "$G" --headless --path . -s res://tests/flow.gd 2>&1)
+echo "$flow" | grep -E "^(PASS|FAIL|RESULT)" | sed 's/^RESULT/FLOW/'
+echo "$flow" | grep -q "^FAIL" && code=1
+out="$out
+$flow"
 # 오래 두기 (괴물 군대로 아무 수나, 엔진 없이): 스크립트 오류만 봄
 soak=$(STATIC_KING_ENGINE=/nonexistent "$G" --headless --path . -s res://tests/soak.gd 2>&1)
 echo "$soak" | grep -E "^SOAK"

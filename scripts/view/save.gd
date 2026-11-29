@@ -1,6 +1,6 @@
 class_name Save
 extends RefCounted
-## 오래 남는 기록 (user://save.cfg, 웹은 브라우저 저장소): 엔딩을 봤나 (= 하드 모드가 열렸나) · 하드 모드도 이겼나.
+## 오래 남는 기록 (user://save.cfg, 웹은 브라우저 저장소): 엔딩을 봤나 (= 하드 모드가 열렸나) · 하드 모드도 이겼나 · 튜토리얼 · 하드로 이어 갈 군대.
 
 const PATH := "user://save.cfg"
 
@@ -14,4 +14,18 @@ static func set_flag(key: String, v: bool = true) -> void:
 	var c := ConfigFile.new()
 	c.load(PATH)
 	c.set_value("save", key, v)
+	c.save(PATH)
+
+## 보통 모드를 깬 때의 군대 · 돈 · 부적 (하드 모드로 이어 감, 11-30). 없으면 {}
+static func get_carry() -> Dictionary:
+	var c := ConfigFile.new()
+	if c.load(PATH) != OK:
+		return {}
+	var d: Variant = c.get_value("save", "carry", {})
+	return d if d is Dictionary else {}
+
+static func set_carry(d: Dictionary) -> void:
+	var c := ConfigFile.new()
+	c.load(PATH)
+	c.set_value("save", "carry", d)
 	c.save(PATH)
