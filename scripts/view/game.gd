@@ -49,11 +49,11 @@ var money: MoneyFlow         # 판 안의 돈 (money_flow.gd)
 var menu: MenuFlow           # 버튼 · 단축키 · 이어 하기 (menu_flow.gd)
 var cheat: CheatFlow         # 판 중 사기 (cheat_flow.gd)
 var machine: MachineFlow     # 엔진 일 · 기계 수 (machine_flow.gd)
+var mission: MissionFlow     # 돈 기계 아래 미션 릴 (mission_flow.gd)
 var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
 var shop_tab := "charm"      # (예전 상점 칸, 시험 호환)
 var view := "tv"             # 보는 곳: tv · money (오른쪽 돈 기계)
-var money_tab := "slot"      # 돈 기계 화면: slot 부적 · bet 내기 · store 가게
-var bet_stake := 2           # 내기에 걸 돈
+var money_tab := "slot"      # 돈 기계 화면: mission 미션 · slot 부적 · store 가게
 var eval_hist: Array = []    # 이번 판 평가 흐름 (주식 시세판)
 var store_sel := ""          # 가게에서 누른 것 (설명)
 var job := ""                # 엔진이 지금 하는 일: move 기계 수 · eval 평가 · hint 묻기
@@ -73,6 +73,7 @@ func _ready() -> void:
 	menu = MenuFlow.new(self)
 	cheat = CheatFlow.new(self)
 	machine = MachineFlow.new(self)
+	mission = MissionFlow.new(self)
 	has_carry = not Save.get_carry().is_empty()
 	engine = FishEngine.new()
 	add_child(engine)
@@ -126,8 +127,8 @@ func start_stage() -> void:
 	cheat.reset()
 	money.reset()
 	view = "tv"
+	money_tab = "mission"
 	eval_hist.clear()
-	money.bets = st0["bets"]
 	selected = -1
 	inspect = -1
 	targets.clear()
@@ -147,6 +148,7 @@ func start_stage() -> void:
 	seen.clear()
 	tactics_seen.clear()
 	eval_mate = 0
+	mission.reset()
 	say("start")
 	money.on_start()
 	machine.start_notes(st0)
@@ -213,13 +215,15 @@ func _do_move(m: String, mine: bool) -> void:
 	else:
 		fx.emit("sfx", {"k": "move"})
 	if board.in_check():
-		money.on_check(mine)
+		if mine:
+			mission.on_check(to, mover)
 		fx.emit("sfx", {"k": "check"})
 		fx.emit("flash", {})
 	if not mine:
 		cheat.on_machine_move(from, to)
 		if cap != "":
 			money.lost_piece(to, cap)
+			mission.on_lost(to, cap)
 		powers.show(Monsters.after_black(before, board, m), 1)
 		_after_move(false)
 		return
@@ -228,9 +232,10 @@ func _do_move(m: String, mine: bool) -> void:
 	moves_used += 1
 	tut.on_move()
 	money.check_wager()
-	money.on_my_move()
+	mission.on_my_move(mover)
 	if cap != "":
 		money.capture(to, cap, mover, mult, again)
+		mission.on_capture(to, cap, mover)
 		if rng.randf() < 0.5:
 			say("capture")
 	var evs := Monsters.after_white(before, board, m)
@@ -297,9 +302,10 @@ func _finish(white_won: bool, reason: String) -> void:
 	result_win = white_won
 	result_reason = reason
 	bonus = {}
+	# 미션 끝 (판 끝 · 버티기 성공, 남은 줄 실패 · 저주 벌금) → 지면 잃는 돈 · 위로금
+	mission.on_end(white_won, reason)
 	if not white_won:
 		money.on_loss()
-	money.settle_end(white_won, reason)
 	money.on_end()
 	tut.on_result(white_won)
 	broken = Charms.on_end(run, white_won)

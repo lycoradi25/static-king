@@ -400,13 +400,22 @@ func _store() -> void:
 	check("공범: 사기 -1", Store.cheat_price(cr, "undo", 0) == 2)
 	cr.hard = true
 	check("하드 ×1.5", Store.cheat_price(cr, "undo", 0) == 4)
-	# 내기 (돈 기계)
-	var br := RunState.new(1)
-	br.coins = 10
-	check("내기: 걸면 판돈이 빠지고 한 종류에 하나", Store.bet(br, "bet_file", "e", 5) and br.coins == 5 and not Store.bet(br, "bet_file", "d", 2))
-	check("내기: 배당 · 갈래", Store.pay_of("bet_file", "e") == 6 and Store.pay_of("bet_first", "big") == 8 and Store.first_cat("n") == "minor" and Store.first_cat("q") == "big")
-	var bs := Store.on_start(br)
-	check("내기: 판 시작에 꺼냄", (bs["bets"] as Dictionary).has("bet_file") and br.bets.is_empty())
+	# 미션 기계 (11-30)
+	var mr := RunState.new(7)
+	var ok_all := true
+	for t in 300:
+		var ml := Missions.roll(mr)
+		if not Missions.valid(ml) or Missions.reel_words(ml, 0).size() != 4 or Missions.text(ml, 0) == "":
+			ok_all = false
+	check("미션: 300줄 모두 말이 됨", ok_all)
+	var mx := {"w": "w_mate", "side": "enemy", "pc": "p_k", "at": "a_file", "v": 0, "b": "b_none", "sp": "", "n": 0, "st": "", "stake": 0, "hold": [false, false, false, false], "prog": 0}
+	check("미션: a열 메이트 = 3 × 3 × 3 = 27", Missions.base_pay(mr, mx) == 27, str(Missions.base_pay(mr, mx)))
+	check("미션: 칸 판단", Missions.at_ok("a_file", 0, Board.name_to_sq("a4")) and Missions.at_ok("a_corner", 0, Board.name_to_sq("h8")) and not Missions.at_ok("a_center", 0, Board.name_to_sq("c4")) and Missions.at_ok("a_center", 0, Board.name_to_sq("e5")))
+	check("미션: 기물 판단", Missions.piece_ok("p_n", "n") and not Missions.piece_ok("p_any", "k") and Missions.piece_ok("p_k", "k"))
+	mx["b"] = "b_curse"
+	check("미션: 저주 = ×3 · 벌금 절반", Missions.pay(mr, mx, false) == 81 and Missions.fine(mr, mx) == 41, "%d %d" % [Missions.pay(mr, mx, false), Missions.fine(mr, mx)])
+	mr.charms.assign(["m_pardon", "m_line"])
+	check("미션 부적: 면죄부 · 넷째 줄", Missions.fine(mr, mx) == 0 and Missions.lines(mr) == 4)
 	# 새 부적
 	var ch := RunState.new(1)
 	ch.charms.assign(["execute", "turncoat"])

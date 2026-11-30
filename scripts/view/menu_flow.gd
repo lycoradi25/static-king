@@ -50,6 +50,12 @@ func press(id: String) -> void:
 			g.view = "tv" if g.view == "money" else "money"
 			g.fx.emit("sfx", {"k": "static"})
 		return
+	if id.begins_with("mtab:"):
+		g.money_tab = id.substr(5)
+		return
+	if id.begins_with("mhold:") or id.begins_with("mspin:") or id.begins_with("mstake:"):
+		g.mission.press(id)
+		return
 	var rs := g.run
 	match g.state:
 		Game.St.BOOT:

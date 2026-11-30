@@ -136,7 +136,7 @@ static func shop(s: TvScreen) -> void:
 		# 돈 관련은 오른쪽 돈 기계로 (11-30 사용자 "이 화면은 체스 기물 사고 강화+수 무르기 등 간단한 조작 정도만")
 		var h := s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
 		s.button(Rect2(X, y + 34 + h, WD, 30), T.s("to_money_btn"), "view", true, 12)
-		var sum := T.s("money_sum") % [rs.charms.size(), rs.slots, rs.bets.size(), rs.stock]
+		var sum := T.s("money_sum") % [rs.charms.size(), rs.slots, rs.stock]
 		s.para(Vector2(X, y + 82 + h), sum, 10, CheatView.C_CHEAT, WD, 3)
 		_enemy_note(s)
 	else:

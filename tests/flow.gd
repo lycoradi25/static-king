@@ -43,6 +43,7 @@ func _init() -> void:
 	check("스페이스: 다시 도전", g.state == Game.St.INTRO and g.tut.step == "newpiece", g.tut.step)
 	# 저금: 10수마다
 	g.go_state(Game.St.PLAY)
+	g.mission.lines.clear()
 	g.moves_used = 9
 	g.earned = 7
 	g.money.bank()
@@ -89,17 +90,33 @@ func _init() -> void:
 	g.press("tab_store")
 	g.press("ibuy:merc")
 	check("가게: 용병 → 판에 d3 폰", g.shop_tab == "store" and g.board.sq[Board.name_to_sq("d3")] == "P", "%s %s %d" % [g.shop_tab, g.board.sq[Board.name_to_sq("d3")], g.run.mercs])
-	# 내기 (돈 기계): 상점에서 걸면 다음 판에 걸려 있음
-	var c1 := g.run.coins
-	g.press("stake:5")
-	g.press("bet:bet_check:me")
-	check("내기: 판돈이 빠짐", g.run.coins == c1 - 5 and g.run.bets.has("bet_check"), "%d %s" % [g.run.coins, g.run.bets])
+	# 돈 기계 넘기기
 	g.press("view")
 	check("돈 기계로 넘김", g.view == "money")
 	g.press("view")
 	check("TV 로 돌아옴", g.view == "tv")
+	# 미션 기계: 판 시작에 줄이 돌고, 첫 수 전 홀드 · 다시 · 판돈, 사건에 맞으면 수당
+	g.run.coins = 40
 	g.start_stage()
-	check("내기: 판에 걸림", g.money.bets.has("bet_check") and g.run.bets.is_empty())
+	g.go_state(Game.St.PLAY)
+	check("미션: 판 시작에 3줄", g.mission.lines.size() == 3 and g.money_tab == "mission")
+	var l0: Dictionary = g.mission.lines[0]
+	var w0 := Missions.reel_words(l0, 0)
+	g.press("mhold:0:0")
+	g.press("mspin:0")
+	check("미션: 홀드한 칸은 그대로 · 다시 돌리기 2원", Missions.reel_words(g.mission.lines[0], 0)[0] == w0[0] and g.run.coins == 38, "%s %s %d" % [w0, Missions.reel_words(g.mission.lines[0], 0), g.run.coins])
+	g.press("mstake:1")
+	check("미션: 판돈 2원", int(g.mission.lines[1]["stake"]) == 2 and g.run.coins == 36)
+	# 잡기 미션을 하나 박아 넣고 사건으로 맞춰 봄
+	g.mission.lines[2] = {"w": "w_cap", "side": "enemy", "pc": "p_any", "at": "a_any", "v": 0, "b": "b_x2", "sp": "", "n": 0, "st": "", "stake": 0, "hold": [false, false, false, false], "prog": 0}
+	var e0 := g.earned
+	g.caps_n = 1
+	g.mission.on_capture(Board.name_to_sq("d5"), "p", "n")
+	check("미션: 상대 기물 잡기 ×2 성공", str(g.mission.lines[2]["st"]) == "ok" and g.earned > e0 and g.mission.total > 0, "%s %d" % [g.mission.lines[2]["st"], g.earned])
+	g.mission.lines[1] = {"w": "w_mate", "side": "enemy", "pc": "p_k", "at": "a_any", "v": 0, "b": "b_curse", "sp": "", "n": 0, "st": "", "stake": 2, "hold": [false, false, false, false], "prog": 0}
+	var c2 := g.run.coins
+	g.mission.on_end(false, "mated")
+	check("미션: 저주 실패 = 벌금", str(g.mission.lines[1]["st"]) == "fail" and g.run.coins < c2, "%d %d" % [c2, g.run.coins])
 	# 이어 하기: 상점을 열면 저장 → 새로 켜면 첫 화면에서 그 상점으로
 	g.run = RunState.new(5)
 	g.run.games = 4

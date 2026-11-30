@@ -49,6 +49,7 @@ func _ready() -> void:
 	add_child(game)
 	screen.game = game
 	money_screen.game = game
+	room.game = game
 	game.fx.connect(_on_fx)
 	if OS.is_debug_build() and _args.has("shot"):
 		_shot_flow()
@@ -86,6 +87,22 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 		"static": room.noise = maxf(room.noise, d.get("amt", 0.8))
 		"glow": room.glow = maxf(room.glow, d.get("amt", 1.0))
 		"flash": screen.flash = 1.0
+		"reels":
+			# 미션 릴이 돎 (판 시작 · 다시 돌리기)
+			for l in d.get("lines", []):
+				if int(l) < room.reel_spin.size():
+					room.reel_spin[int(l)] = Cabinet.SPIN
+			sfx.play("static")
+		"mission":
+			# 미션 성공 · 실패 → 위 전광판이 번쩍임
+			var ok: bool = d.get("ok", true)
+			room.led_ok = ok
+			room.led_i = int(d.get("i", 0))
+			room.led_n = int(d.get("n", 0))
+			room.led_msg = T.s("m_led_hit") % [room.led_i + 1, room.led_n] if ok else T.s("m_led_miss") % (room.led_i + 1)
+			room.led_msg_t = 2.6 if ok else 1.4
+			if ok:
+				room.drop = 1.0
 		"lever":
 			room.lever = 1.0
 			money_screen.spin = 0.6
@@ -135,8 +152,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		game.press("view")
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed and on_money:
 		# 돈 기계: 레버 = 다시 뽑기 · 화면 = 버튼
+		var rh := Cabinet.reel_hit(room, e.position)
 		if Cabinet.lever_rect(room).grow(10).has_point(e.position) and game.state == Game.St.SHOP:
 			game.press("reroll")
+		elif rh != "":
+			game.press(rh)
 		else:
 			var mp := Cabinet.to_content(room, e.position)
 			if mp.x >= 0 and mp.y >= 0 and mp.x <= Cabinet.DISP.x and mp.y <= Cabinet.DISP.y:
@@ -224,17 +244,11 @@ func _shot_flow() -> void:
 			# --tab=store (가게 칸) · --isel=stock (가게에서 누른 것)
 			game.shop_tab = str(_args.get("tab", "charm"))
 			game.store_sel = str(_args.get("isel", ""))
-		# --cards=jam:2,freeze:1 (돈 기계에서 산 카드) · --bets=bet_check:me:5 (걸어 둔 내기)
+		# --cards=jam:2,freeze:1 (돈 기계에서 산 카드)
 		for pair in str(_args.get("cards", "")).split(",", false):
 			var cb := pair.split(":")
 			game.run.cards[cb[0]] = int(cb[1])
-		for pair in str(_args.get("bets", "")).split(",", false):
-			var bb := pair.split(":")
-			if scene == "shop":
-				game.run.bets[bb[0]] = [bb[1], int(bb[2])]
-			else:
-				game.money.bets[bb[0]] = [bb[1], int(bb[2])]
-		# --view=money (돈 기계 화면) · --mtab=slot|bet|store
+		# --view=money (돈 기계 화면) · --mtab=mission|slot|store
 		if _args.get("view", "") == "money":
 			game.view = "money"
 			game.money_tab = str(_args.get("mtab", "slot"))

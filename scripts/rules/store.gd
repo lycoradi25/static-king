@@ -144,8 +144,7 @@ static func _merc_square(rs: RunState) -> int:
 static func on_start(rs: RunState) -> Dictionary:
 	var m := rs.mods.duplicate()
 	rs.mods.clear()
-	var r := {"mods": m, "bets": rs.bets.duplicate(true), "paid": 0, "missed": false, "upgraded": false}
-	rs.bets.clear()
+	var r := {"mods": m, "paid": 0, "missed": false, "upgraded": false}
 	if rs.debt > 0:
 		var pay := mini(int(rule("loan_pay", 12)), rs.debt)
 		if rs.coins >= pay:
@@ -189,35 +188,6 @@ static func _best_upgrade(rs: RunState) -> int:
 		if best < 0 or Pieces.value(str(rs.enemy[i])) > Pieces.value(str(rs.enemy[best])):
 			best = i
 	return best
-
-# ---------- 내기 (돈 기계, 11-30) ----------
-static func bets() -> Array[String]:
-	return of_kind("bet")
-
-static func choices(id: String) -> PackedStringArray:
-	return str(val(id, "choices", "")).split(",")
-
-static func pay_of(id: String, choice: String) -> int:
-	var i := choices(id).find(choice)
-	var p := str(val(id, "pays", "")).split(",")
-	return int(p[i]) if i >= 0 and i < p.size() else 0
-
-static func stakes() -> Array[int]:
-	var out: Array[int] = []
-	for n in str(rule("bet_stakes", "2,5,10")).split(","):
-		out.append(int(n))
-	return out
-
-## 내기 걸기 (종류마다 한 판에 하나)
-static func can_bet(rs: RunState, id: String, stake: int) -> bool:
-	return not rs.bets.has(id) and rs.coins >= stake
-
-static func bet(rs: RunState, id: String, choice: String, stake: int) -> bool:
-	if not can_bet(rs, id, stake) or not choice in choices(id):
-		return false
-	rs.coins -= stake
-	rs.bets[id] = [choice, stake]
-	return true
 
 ## 처음 잡은 기물의 갈래
 static func first_cat(code: String) -> String:

@@ -18,6 +18,7 @@ static func group_color(id: String) -> Color:
 		"curse": return Color(0.75, 0.15, 0.25)
 		"swing": return Color(0.55, 0.95, 0.40)
 		"cheat": return Color(1.0, 0.45, 0.75)
+		"mission": return Color(1.0, 0.6, 0.2)
 	return TvScreen.C_TEXT
 
 ## 돌려줌 = 쓴 아래 y

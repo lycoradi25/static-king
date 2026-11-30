@@ -30,7 +30,6 @@ var debt := 0                      # 빚 (판마다 갚음)
 var debt_miss := 0                 # 못 갚은 판 수 (쌓이면 기계가 강화)
 var mercs := 0                     # 용병 수 (3번째 줄 폰)
 var cards := {}                    # 사 둔 카드 수 (잡음 · 얼리기 · 매수, 판 중에 한 번씩)
-var bets := {}                     # 다음 판 내기 {종류: [고른 것, 건 돈]}
 var rng := RandomNumberGenerator.new()
 var _tree := ConfigFile.new()
 
@@ -403,7 +402,7 @@ func snapshot() -> Dictionary:
 		"games": games, "hard": hard, "enemy": enemy.duplicate(), "enemy_next": enemy_next.duplicate(), "rng": rng.state,
 		"stacks": stacks.duplicate(), "slots": slots, "rerolls": rerolls, "enemy_last": enemy_last.duplicate(),
 		"mods": mods.duplicate(), "stock": stock, "debt": debt, "debt_miss": debt_miss, "mercs": mercs,
-		"cards": cards.duplicate(), "bets": bets.duplicate(true)}
+		"cards": cards.duplicate()}
 
 func restore(d: Dictionary) -> void:
 	coins = int(d.get("coins", coins))
@@ -434,7 +433,6 @@ func restore(d: Dictionary) -> void:
 	debt_miss = int(d.get("debt_miss", debt_miss))
 	mercs = int(d.get("mercs", mercs))
 	cards = (d.get("cards", cards) as Dictionary).duplicate()
-	bets = (d.get("bets", bets) as Dictionary).duplicate(true)
 
 ## 이번 판에 나올 수 있는 백 기물 이름 (엔진 설정용): 군대 + 판 중에 바뀌는 것 (영웅 → 아마존)
 func engine_codes() -> Array:

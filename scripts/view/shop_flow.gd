@@ -19,6 +19,8 @@ func open() -> void:
 	undo.clear()
 	g.go_state(Game.St.SHOP)
 	g.store_sel = ""
+	if g.money_tab == "mission":
+		g.money_tab = "slot"
 	g.menu.save_run("shop")
 	g.analyze()
 	g.tut.on_shop()
@@ -135,17 +137,6 @@ func _press(id: String) -> void:
 				if rs.sell_charm(int(id.substr(5))) >= 0:
 					undo.append(before3)
 					g.fx.emit("sfx", {"k": "coin"})
-			elif id.begins_with("mtab:"):
-				g.money_tab = id.substr(5)
-			elif id.begins_with("stake:"):
-				g.bet_stake = int(id.substr(6))
-			elif id.begins_with("bet:"):
-				var bp := id.split(":")
-				var before7 := rs.snapshot()
-				if Store.bet(rs, bp[1], bp[2], g.bet_stake):
-					undo.append(before7)
-					g.fx.emit("sfx", {"k": "coin"})
-					g.fx.emit("glow", {"amt": 0.4})
 			elif id.begins_with("isel:"):
 				g.store_sel = id.substr(5)
 			elif id.begins_with("ibuy:"):

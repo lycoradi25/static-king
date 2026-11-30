@@ -159,7 +159,7 @@ func on_hint(m: String) -> void:
 func push_hist() -> void:
 	hist.append({"board": g.board.copy(), "coins": g.run.coins, "earned": g.earned, "banked": g.banked, "banks": g.banks,
 		"caps_n": g.caps_n, "tactics": g.tactics_seen.duplicate(true), "moves": g.moves_used, "seen": g.seen.duplicate(),
-		"last": g.last_move, "eval": g.eval_target, "bonus": g.bonus.duplicate(), "money": g.money.snap(), "stacks": g.run.stacks.duplicate()})
+		"last": g.last_move, "eval": g.eval_target, "bonus": g.bonus.duplicate(), "money": g.money.snap(), "mission": g.mission.snap(), "stacks": g.run.stacks.duplicate()})
 	if hist.size() > 30:
 		hist.pop_front()
 
@@ -177,6 +177,7 @@ func _restore(h: Dictionary) -> void:
 	g.eval_target = h["eval"]
 	g.bonus = (h["bonus"] as Dictionary).duplicate()
 	g.money.unsnap(h["money"])
+	g.mission.unsnap(h["mission"])
 	g.run.stacks = (h["stacks"] as Dictionary).duplicate()
 	g.selected = -1
 	g.inspect = -1

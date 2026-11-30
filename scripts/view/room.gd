@@ -34,6 +34,14 @@ var pan_to := 0.0
 var lever := 0.0                  # 돈 기계 레버를 당긴 정도 (1 → 0)
 var can_pan := false              # 화살표를 보일까 (켜기 · 소개 중에는 안 보임)
 var money_tex: TextureRect
+var game: Game                    # 돈 기계 미션 릴 · 전광판이 읽음
+var reel_spin: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 미션 릴 줄마다 남은 도는 시간
+var led_msg := ""                 # 전광판에 번쩍이는 글 (미션 성공 · 실패)
+var led_msg_t := 0.0
+var led_ok := true
+var led_i := 0
+var led_n := 0
+var drop := 0.0                   # 동전 받이로 동전이 쏟아짐 (1 → 0)
 
 func _ready() -> void:
 	font = load("res://assets/fonts/Galmuri11-Bold.ttf")
@@ -124,6 +132,10 @@ func _process(dt: float) -> void:
 	pan = move_toward(pan, pan_to, dt * 2.6)
 	pan = lerpf(pan, pan_to, minf(1.0, dt * 6.0))
 	lever = maxf(0.0, lever - dt * 2.0)
+	led_msg_t = maxf(0.0, led_msg_t - dt)
+	drop = maxf(0.0, drop - dt * 1.5)
+	for i in reel_spin.size():
+		reel_spin[i] = maxf(0.0, reel_spin[i] - dt)
 	if money_tex:
 		var mr := Cabinet.screen_rect(self)
 		money_tex.position = mr.position
@@ -235,6 +247,7 @@ func _draw_body() -> void:
 		body.draw_set_transform(Vector2.ZERO)
 	Cabinet.draw(self)
 	_draw_charms(t, k)
+	Cabinet.draw_mini(self)
 	if can_pan:
 		Cabinet.draw_arrow(self)
 	# 화면 유리 반사 (위쪽 엷은 빛)
