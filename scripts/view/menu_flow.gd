@@ -87,7 +87,7 @@ func press(id: String) -> void:
 			else:
 				# 14차: 5일째 밤 = 상납금. 못 내면 게임 끝 (11-30 결정 카드 "돈 마감 + 주간 미션 (섞기)")
 				if Tribute.due(rs.games):
-					var amt := Tribute.this_week(rs.games)
+					var amt := g.mission.tribute_amount()
 					if rs.coins < amt:
 						g.broke = true
 						clear_run()

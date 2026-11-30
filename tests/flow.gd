@@ -1,5 +1,5 @@
 extends SceneTree
-## 화면 흐름 시험 (엔진 없이): 기권 두 번 → CH 1 도박 → 상점 · 두 번 누르기 = 사기 · 되돌리기 · ESC · 튜토리얼 · 하드로 이어 가기 · 대국 내기 · 이어 하기
+## 화면 흐름 시험 (엔진 없이): 기권 두 번 → CH 1 도박 → 상점 · 두 번 누르기 = 사기 · 되돌리기 · ESC · 튜토리얼 · 하드로 이어 가기 · 주간 미션 · 이어 하기
 ## 사용: godot --headless --path . -s res://tests/flow.gd
 
 var fails := 0
@@ -109,21 +109,20 @@ func _init() -> void:
 	g.press("tab_store")
 	check("상점: 가게 탭", g.shop_tab == "store")
 	g.press("tab_charm")
-	# 대국 내기: 판 시작에 한 줄, 첫 수 전 다시 · 판돈, 맞으면 판돈 × 배당
+	# 주간 미션: 판 시작에 5장, 비숍 잡으면 성공 → 돈 · 다음 날 레버 +1 · ★
 	g.run.coins = 40
 	g.start_stage()
 	g.go_state(Game.St.PLAY)
-	check("대국 내기: 판 시작에 1줄", g.mission.lines.size() == 1)
-	g.press("mspin:0")
-	check("대국 내기: 다시 돌리기 1원", g.run.coins == 39, str(g.run.coins))
-	g.mission.lines[0] = {"w": "w_cap", "side": "enemy", "pc": "p_any", "at": "a_any", "v": 0, "b": "b_x2", "sp": "", "n": 0, "st": "", "stake": 0, "hold": [false, false, false, false], "prog": 0}
-	g.press("mstake:0")
-	var sk := int(g.mission.lines[0]["stake"])
-	check("대국 내기: 판돈 얹음", sk > 0 and g.run.coins == 39 - sk, "%d %d" % [sk, g.run.coins])
+	check("주간 미션: 5장", g.mission.list().size() == 5)
+	g.run.stacks["weekly"] = [Weekly.make("triple1", true), Weekly.make("cap_b"), Weekly.make("fork2"), Weekly.make("survive45"), Weekly.make("pin60")]
 	var c1 := g.run.coins
-	g.caps_n = 1
-	g.mission.on_capture(Board.name_to_sq("d5"), "p", "n")
-	check("대국 내기: 맞으면 판돈 × 배당", str(g.mission.lines[0]["st"]) == "ok" and g.run.coins == c1 + sk * Missions.odds(g.run, g.mission.lines[0]), "%s %d %d" % [g.mission.lines[0]["st"], c1, g.run.coins])
+	var lb0 := int(g.run.stacks.get("lever_bonus", 0))
+	var st0 := int(g.run.stacks.get("stars", 0))
+	g.mission.on_capture(Board.name_to_sq("d5"), "b", "n")
+	check("주간 미션: 비숍 잡기 성공 → 돈 · 레버 · 별", bool(g.mission.list()[1]["ok"]) and g.run.coins == c1 + Weekly.pay(g.mission.list()[1]) and int(g.run.stacks["lever_bonus"]) == lb0 + 1 and int(g.run.stacks["stars"]) == st0 + 1, "%d %d %s" % [c1, g.run.coins, g.run.stacks])
+	var c2 := g.run.coins
+	check("주간 미션: 바꾸기 3원", g.mission.reroll(2) and g.run.coins == c2 - 3)
+	check("성공한 미션은 못 바꿈", not g.mission.can_reroll(1))
 	# 이어 하기: 상점을 열면 저장 → 새로 켜면 첫 화면에서 그 상점으로
 	g.run = RunState.new(5)
 	g.run.games = 4
@@ -162,7 +161,8 @@ func _init() -> void:
 	t.run.coins = 100
 	t.start_stage()
 	t._finish(false, "mated")
+	var due := t.mission.tribute_amount()
 	t.press("next")
-	check("상납: 돈이 있으면 냄 → 다음 날", t.state == Game.St.GAMBLE and t.run.coins == 60 and t.run.games == 6, "%d %d" % [t.run.coins, t.run.games])
+	check("상납: 돈이 있으면 냄 → 다음 날 (필수 못 함 = ×1.25)", t.state == Game.St.GAMBLE and due == 50 and t.run.coins == 50 and t.run.games == 6, "%d %d %d" % [due, t.run.coins, t.run.games])
 	print("RESULT " + ("OK" if fails == 0 else "FAIL %d" % fails))
 	quit(0)

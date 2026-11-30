@@ -23,7 +23,7 @@ static func play(s: TvScreen) -> void:
 	y += 22
 	s.txt(Vector2(X, y), "%s %d" % [T.s("moves_left"), g.moves_used], 11, TvScreen.C_DIM)
 	y += 16
-	# 대국 내기 (13차): 첫 수 전에 판돈 · 다시 돌리기, 맞으면 판돈 × 배당
+	# 주간 미션 (14차)
 	y = bet_box(s, y)
 	var room := (CheatView.BAR_Y - 32.0 if g.cheat.open() else 360.0) - y
 	if g.inspect >= 0 and g.board.sq[g.inspect] != "":
@@ -41,41 +41,22 @@ static func play(s: TvScreen) -> void:
 	if g.engine_note != "":
 		s.txt(Vector2(X, 368), g.engine_note, 11, TvScreen.C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
 
-## 대국 내기 칸 (미션 한 줄). 돌려줌 = 아래 y
+## 주간 미션 칸 (14차): 5줄 (빨강 = 필수) · 지금까지 / 필요. 돌려줌 = 아래 y
 static func bet_box(s: TvScreen, y: float) -> float:
 	var g := s.game
-	var mf := g.mission
-	if mf.lines.is_empty():
+	var l := g.mission.list()
+	if l.is_empty():
 		return y
-	var l: Dictionary = mf.lines[0]
-	var st := str(l["st"])
-	var col := Color(0.5, 1.0, 0.5) if st == "ok" else (TvScreen.C_RED if st == "fail" else TvScreen.C_TEXT)
-	var r := Rect2(X - 4, y, WD + 8, 0)
-	s.txt(Vector2(X, y + 11), T.s("mb_title"), 11, CheatView.C_CHEAT)
-	var sk := int(l["stake"])
-	var right := T.s("mb_odds") % Missions.odds(g.run, l)
-	if st == "ok":
-		right = T.s("m_ok") + " +%d" % Missions.pay(g.run, l)
-	elif st == "fail":
-		right = T.s("m_fail")
-	s.txt(Vector2(X, y + 11), right, 11, col if st != "" else TvScreen.C_ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, WD)
-	y += 16
-	y += s.para(Vector2(X, y + 10), Missions.text(l, T.lang), 11, col, WD, 3) + 2
-	if mf.can_tune():
-		s.button(Rect2(X, y, 88, 18), T.s("m_stake") % sk if sk > 0 else T.s("m_stake0"), "mstake:0", true, 10)
-		var sp := mf.spin_price()
-		s.button(Rect2(X + 94, y, 88, 18), T.s("m_spin") % sp, "mspin:0", g.run.coins >= sp, 10)
-		y += 22
-		y += s.para(Vector2(X, y + 9), T.s("mb_hint"), 9, TvScreen.C_DIM, WD, 2)
-	else:
-		var tail := T.s("m_stake") % sk if sk > 0 else T.s("mb_nostake")
-		if str(l["sp"]) != "" and st == "":
-			tail += "  ·  " + T.s("m_prog") % [int(l["prog"]), int(l["n"])]
-		s.txt(Vector2(X, y + 10), tail, 10, TvScreen.C_DIM)
-		y += 14
-	r.size.y = y - r.position.y + 4
-	s.draw_rect(r, Color(CheatView.C_CHEAT, 0.5), false, 1.0)
-	return y + 8
+	s.txt(Vector2(X, y + 11), T.s("wk_title") % Tribute.week_of(g.run.games), 11, CheatView.C_CHEAT)
+	y += 15
+	for m in l:
+		var ok := bool(m["ok"])
+		var col := Color(0.5, 1.0, 0.5) if ok else (TvScreen.C_RED if bool(m["red"]) else TvScreen.C_TEXT)
+		var right := "✓" if ok else "%d/%d" % [int(m["n"]), int(m["need"])]
+		s.txt(Vector2(X, y + 10), ("! " if bool(m["red"]) else "· ") + Weekly.text(m, T.lang), 9, col, HORIZONTAL_ALIGNMENT_LEFT, WD - 34)
+		s.txt(Vector2(X, y + 10), right, 9, col, HORIZONTAL_ALIGNMENT_RIGHT, WD)
+		y += 12
+	return y + 6
 
 ## 기물 하나 설명: 이름 · 걸음 · 능력 · 남은 횟수 · 걸음 그림. 돌려줌 = 쓴 높이
 static func info(s: TvScreen, pos: Vector2, code: String, meta: Dictionary, max_h: float, wd: float = WD, show_diagram := true) -> float:

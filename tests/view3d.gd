@@ -107,5 +107,34 @@ func _init() -> void:
 	check("W = 시선 풀림 (앞)", room.view == "front")
 	_key(KEY_A)
 	check("A = 뒤 벽", room.view == "back")
+	# 확률 단말기: 다가가서 + 누르기 = 무게 2 · 돈 3
+	g.run.coins = 50
+	room.view = "term"
+	room._blend = 1.0
+	await process_frame
+	await process_frame
+	room.term.queue_redraw()
+	await process_frame
+	var plus: Rect2 = Rect2()
+	for b in room.term._buttons:
+		if str(b[1]) == "odds:4:1":
+			plus = b[0]
+	var tg := room._term_glass
+	var lp := Vector3((plus.get_center().x / TermScreen.W - 0.5) * Room3D.TERM_SIZE.x, (0.5 - plus.get_center().y / TermScreen.H) * Room3D.TERM_SIZE.y, 0)
+	var sp := room.cam.unproject_position(tg.global_transform * lp)
+	_mouse(sp, true)
+	_mouse(sp, false)
+	check("단말기: 킹 + 누르기 = 무게 2 · 돈 -3", Odds.weight(g.run, "4") == 2.0 and g.run.coins == 47, "%s %d" % [Odds.weight(g.run, "4"), g.run.coins])
+	# 게시판 쪽지 누르기 = 바꾸기
+	room.view = "board"
+	room._blend = 1.0
+	await process_frame
+	await process_frame
+	var before := str(g.mission.list()[2]["id"])
+	var note: MeshInstance3D = room._notes[2][0]
+	var np := room.cam.unproject_position(note.global_position)
+	_mouse(np, true)
+	_mouse(np, false)
+	check("게시판: 쪽지 누르기 = 미션 바꾸기", str(g.mission.list()[2]["id"]) != before and g.run.coins == 44, "%s %d" % [g.mission.list()[2]["id"], g.run.coins])
 	print("RESULT " + ("OK" if fails == 0 else "FAIL %d" % fails))
 	quit(1 if fails > 0 else 0)

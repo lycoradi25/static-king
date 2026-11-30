@@ -32,6 +32,12 @@ var _note: Label3D
 var _stickers: Array = []            # 부적 스티커 [MeshInstance3D, Label3D]
 var _hit_t: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var _targets: Array = []             # 누르면 다가가는 것 [AABB, 시선 이름]
+var _notes: Array = []               # 게시판 쪽지 [MeshInstance3D, Label3D]
+var _week_title: Label3D
+var term: TermScreen
+var _term_glass: MeshInstance3D
+const TERM_SIZE := Vector2(0.48, 0.36)
+var _week_hint: Label3D
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
@@ -58,6 +64,9 @@ func _ready() -> void:
 	_targets.append([AABB(Vector3(-1.08, 0.76, -1.25), Vector3(0.9, 0.7, 0.62)), "tv"])
 	_targets.append([machine.aabb(), "machine"])
 	_targets.append([AABB(Vector3(-1.6, 0.6, -1.3), Vector3(2.0, 0.2, 0.9)), "desk"])
+	_targets.append([AABB(Vector3(-1.65, 0.95, 2.4), Vector3(1.2, 0.8, 0.1)), "board"])
+	_targets.append([AABB(Vector3(-0.32, 0.75, 2.0), Vector3(0.64, 0.5, 0.45)), "term"])
+	_targets.append([AABB(Vector3(0.75, 0.0, 1.9), Vector3(0.7, 1.8, 0.6)), "vend"])
 
 ## 시선마다 카메라 자리
 func view_xf(v: String) -> Transform3D:
@@ -74,6 +83,16 @@ func view_xf(v: String) -> Transform3D:
 		"back":
 			t.origin = Vector3(0.0, 1.3, -0.3)
 			return t.looking_at(Vector3(0.0, 1.2, 2.4), Vector3.UP)
+		"board":
+			t.origin = Vector3(-1.05, 1.35, 1.6)
+			return t.looking_at(Vector3(-1.05, 1.35, 2.45), Vector3.UP)
+		"term":
+			var tc := _term_glass.global_position
+			t.origin = tc + Vector3(0, 0, -((TERM_SIZE.y * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))))
+			return t.looking_at(tc, Vector3.UP)
+		"vend":
+			t.origin = Vector3(1.1, 1.25, 1.0)
+			return t.looking_at(Vector3(1.1, 1.1, 2.2), Vector3.UP)
 		"desk":
 			t.origin = Vector3(-0.6, 1.5, 0.15)
 			return t.looking_at(Vector3(-0.6, 0.78, -0.75), Vector3.UP)
@@ -88,7 +107,7 @@ func go(v: String) -> void:
 	view = v
 
 func locked() -> bool:
-	return view == "tv" or view == "machine"
+	return view in ["tv", "machine", "board", "term", "vend"]
 
 func arrived() -> bool:
 	return _blend >= 0.98
@@ -115,8 +134,10 @@ func _process(dt: float) -> void:
 	tv_mat.set_shader_parameter("glow", glow)
 	_update_desk()
 	_update_stickers(dt)
+	_update_board()
 	if game != null:
 		machine.game = game
+		term.game = game
 		machine.sync(dt)
 
 # ---------- 입력 ----------
@@ -138,24 +159,37 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_W: go("front")
-			KEY_S: go("desk" if view == "front" else "front")
-			KEY_A, KEY_D: go("back" if view == "front" or view == "desk" else "front")
+			KEY_S: go("desk" if view == "front" else ("back" if view in ["board", "term", "vend"] else "front"))
+			KEY_A, KEY_D: go("back" if view in ["front", "desk", "tv", "machine"] else "front")
 			KEY_TAB: go("machine" if view != "machine" else "tv")
 		return
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		if view == "machine":
 			machine.motion(cam, e.position)
+		elif view == "term":
+			term.hover = _quad_px(_term_glass, TERM_SIZE, Vector2(TermScreen.W, TermScreen.H), e.position)
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if view == "term" and arrived():
+			if e.pressed:
+				term.click(_quad_px(_term_glass, TERM_SIZE, Vector2(TermScreen.W, TermScreen.H), e.position))
+			return
 		if view == "machine" and arrived():
 			if e.pressed:
 				machine.press(cam, e.position)
 			else:
 				machine.release(cam, e.position)
 			return
-		if e.pressed and not locked():
+		if e.pressed and (not locked() or view == "board"):
 			var o := cam.project_ray_origin(e.position)
 			var d := cam.project_ray_normal(e.position)
+			# 뒤 벽 게시판 쪽지 = 미션 바꾸기 (게시판 앞에서)
+			if view == "board" and arrived() and game != null:
+				for k in _notes.size():
+					var nt: MeshInstance3D = _notes[k][0]
+					if (nt.global_transform * nt.get_aabb()).intersects_ray(o, d) != null:
+						game.mission.reroll(k)
+						return
 			var best := 99.0
 			var pick := ""
 			for t in _targets:
@@ -165,6 +199,17 @@ func _unhandled_input(e: InputEvent) -> void:
 					pick = t[1]
 			if pick != "" and pick != view:
 				go(pick)
+
+## 화면 자리 → 평평한 화면 (QuadMesh) 속 픽셀 (빗나가면 (-1, -1))
+func _quad_px(q: MeshInstance3D, sz: Vector2, px: Vector2, p: Vector2) -> Vector2:
+	var o := cam.project_ray_origin(p)
+	var d := cam.project_ray_normal(p)
+	var gx := q.global_transform
+	var hit: Variant = Plane(gx.basis.z.normalized(), gx.origin).intersects_ray(o, d)
+	if hit == null:
+		return Vector2(-1, -1)
+	var l: Vector3 = gx.affine_inverse() * (hit as Vector3)
+	return Vector2((l.x / sz.x + 0.5) * px.x, (0.5 - l.y / sz.y) * px.y)
 
 # ---------- 만들기 ----------
 func _build_room() -> void:
@@ -249,19 +294,59 @@ func _build_back() -> void:
 	root.rotation_degrees = Vector3(0, 180, 0)
 	root.position = Vector3(0, 0, 0.45)
 	add_child(root)
-	var cork := B3.box(root, Vector3(0.9, 0.65, 0.03), Vector3(1.1, 1.35, -2.0), B3.mat(Color(0.6, 0.42, 0.25)))
-	B3.label(cork, T.s("back_board"), Vector3(0, 0.25, 0.02), 0.05, Color(0.15, 0.08, 0.04))
+	var cork := B3.box(root, Vector3(1.15, 0.72, 0.03), Vector3(1.05, 1.35, -2.0), B3.mat(Color(0.6, 0.42, 0.25)))
+	_week_title = B3.label(cork, T.s("back_board"), Vector3(0, 0.3, 0.02), 0.045, Color(0.15, 0.08, 0.04))
+	_week_hint = B3.label(cork, "", Vector3(0, -0.3, 0.02), 0.024, Color(0.2, 0.1, 0.05))
 	for k in 5:
-		B3.box(cork, Vector3(0.14, 0.16, 0.003), Vector3(-0.32 + k * 0.16, -0.03, 0.017), B3.mat(Color(0.95, 0.93, 0.85) if k > 0 else Color(0.95, 0.6, 0.55)), Vector3(0, 0, (k - 2) * 4))
-	var term := B3.box(root, Vector3(0.6, 0.5, 0.4), Vector3(0.0, 1.0, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
-	var scr := B3.box(term, Vector3(0.46, 0.34, 0.01), Vector3(0, 0.03, 0.2), B3.mat(Color(0.05, 0.25, 0.1), 0.4, 0.0, 0.6))
-	B3.label(scr, T.s("back_term"), Vector3(0, 0, 0.01), 0.035, Color(0.5, 1.0, 0.6))
+		var nt := B3.box(cork, Vector3(0.2, 0.24, 0.003), Vector3(-0.44 + k * 0.22, 0.0, 0.017), B3.mat(Color(0.95, 0.93, 0.85)), Vector3(0, 0, (k - 2) * 3))
+		var lb := B3.label(nt, "", Vector3(0, 0.0, 0.003), 0.02, Color(0.15, 0.1, 0.05))
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lb.width = 0.18 / lb.pixel_size
+		_notes.append([nt, lb])
+	var tbox := B3.box(root, Vector3(0.62, 0.5, 0.4), Vector3(0.0, 1.0, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
+	B3.box(tbox, Vector3(0.54, 0.42, 0.01), Vector3(0, 0.02, 0.2), B3.mat(Color(0.1, 0.1, 0.08)))
+	var tvp := SubViewport.new()
+	tvp.size = Vector2i(TermScreen.W, TermScreen.H)
+	tvp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(tvp)
+	term = TermScreen.new()
+	tvp.add_child(term)
+	_term_glass = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = TERM_SIZE
+	_term_glass.mesh = qm
+	var tm := ShaderMaterial.new()
+	tm.shader = load("res://shaders/tv3d.gdshader")
+	tm.set_shader_parameter("screen_tex", tvp.get_texture())
+	tm.set_shader_parameter("curve", 0.02)
+	_term_glass.material_override = tm
+	_term_glass.position = Vector3(0, 0.02, 0.206)
+	tbox.add_child(_term_glass)
 	B3.box(root, Vector3(0.7, 0.75, 0.5), Vector3(0.0, 0.375, -1.8), B3.mat(Color(0.3, 0.2, 0.12)))
 	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.1, 0.9, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
 	B3.box(vend, Vector3(0.5, 0.8, 0.01), Vector3(0, 0.25, 0.28), B3.mat(Color(0.7, 0.85, 0.9, 0.45), 0.1))
 	for k in 9:
-		B3.ball(vend, 0.06, Vector3(-0.15 + (k % 3) * 0.15, 0.45 - (k / 3) * 0.2, 0.2), B3.mat(Color.from_hsv(k / 9.0, 0.6, 0.95), 0.3))
+		B3.ball(vend, 0.06, Vector3(-0.15 + (k % 3) * 0.15, 0.45 - (k / 3) * 0.2, 0.3), B3.mat(Color.from_hsv(k / 9.0, 0.6, 0.95), 0.3))
 	B3.label(vend, T.s("back_vend"), Vector3(0, 0.75, 0.28), 0.05, Color(1, 0.95, 0.8))
+	B3.label(vend, T.s("vend_soon"), Vector3(0, -0.3, 0.28), 0.03, Color(1, 0.95, 0.8))
+
+## 게시판: 이번 주 미션 5장 (빨강 = 필수 · 초록 = 성공) · 지금까지 / 필요
+func _update_board() -> void:
+	if game == null:
+		return
+	var l: Array = game.mission.list()
+	_week_title.text = T.s("wk_title") % Tribute.week_of(game.run.games)
+	_week_hint.text = (T.s("wk_reroll") % game.mission.reroll_price()) + "\n" + T.s("wk_red")
+	for k in _notes.size():
+		var nt: MeshInstance3D = _notes[k][0]
+		var lb: Label3D = _notes[k][1]
+		if k >= l.size():
+			lb.text = ""
+			continue
+		var m: Dictionary = l[k]
+		var ok := bool(m["ok"])
+		lb.text = Weekly.text(m, T.lang) + "\n\n" + ("✓" if ok else "%d / %d" % [int(m["n"]), int(m["need"])]) + "\n●%d" % Weekly.pay(m)
+		nt.material_override = B3.mat(Color(0.6, 0.9, 0.6) if ok else (Color(0.95, 0.55, 0.5) if bool(m["red"]) else Color(0.95, 0.93, 0.85)))
 
 func _update_desk() -> void:
 	var n := mini(coins, 80)

@@ -41,7 +41,9 @@ func begin(_fresh: bool = true) -> void:
 	var rs := g.run
 	rng.seed = rs.rng.randi()
 	pb = Pinball.new(rng.randi())
-	syms = Slot.symbols(rs, rs.stacks.get("odds", {}), float(rs.stacks.get("stars", 0)))
+	g.mission.new_week_if_needed()
+	syms = Odds.symbols(rs)
+	pb.tribe = Odds.tribe(rs).duplicate()
 	reels = []
 	judge = {}
 	reel_t = 9.0
@@ -60,6 +62,9 @@ func begin(_fresh: bool = true) -> void:
 	for m in Pinball.num_s("day", "survive", "20,40").split(","):
 		if g.last_moves >= int(m):
 			free_left += 1
+	# 주간 미션 성공마다 레버 +1 (다음 날 한 번)
+	free_left += int(rs.stacks.get("lever_bonus", 0))
+	rs.stacks.erase("lever_bonus")
 	free_left = mini(free_left, int(n("day", "max_levers", 5)))
 	# 공: 3 + 어제 잡은 기계 기물 (폰 빼고) 트로피
 	balls_total = int(n("day", "balls", 3)) + mini(g.trophies, int(n("day", "trophy_max", 5)))
@@ -88,6 +93,13 @@ func hole_count() -> int:
 			k += 1
 	k += maxi(0, g.run.games - 1) / 3
 	return mini(k, int(n("day", "holes_max", 4)))
+
+## 단말기에서 바꾸면 바로 (공을 떨어뜨리기 전) 릴 · 종족 반영
+func refresh() -> void:
+	if pb == null:
+		return
+	syms = Odds.symbols(g.run)
+	pb.tribe = Odds.tribe(g.run).duplicate()
 
 func max_levers() -> int:
 	return int(n("day", "max_levers", 5))
@@ -121,7 +133,7 @@ func pull() -> bool:
 		tray.append({"code": str(s["code"]), "gold": k in judge["gold"]})
 	var tl: String = judge["triple"]
 	if bool(judge["jackpot"]):
-		var jp := int(rs.stacks["jackpot"])
+		var jp := int(rs.stacks["jackpot"]) + 2 * Odds.tribe_lv(rs, "k")
 		rs.add(jp)
 		day_won += jp
 		rs.stacks["jackpot"] = int(n("slot", "jackpot_start", 10))
@@ -133,6 +145,7 @@ func pull() -> bool:
 			balls_left += 1
 			balls_total += 1
 		note = T.s("pin_triple_" + tl)
+		g.mission.on_pin("triple")
 		g.fx.emit("sfx", {"k": "charm", "delay": REEL_T})
 	elif not judge["gold"].is_empty():
 		note = T.s("pin_pair")
@@ -259,6 +272,9 @@ func _end_ball() -> void:
 	var res: Dictionary = ball["res"]
 	ball = {}
 	shown = pb.pieces.duplicate(true)
+	if float(res["promo_t"]) >= 0.0:
+		g.mission.on_pin("promo")
+	g.mission.on_pin("pin_day", day_won)
 	if res["end"] == "hole":
 		g.fx.emit("sfx", {"k": "lose"})
 		g.fx.emit("shake", {"amt": 4.0})

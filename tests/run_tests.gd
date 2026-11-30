@@ -315,6 +315,17 @@ func _run_state() -> void:
 	var later := RunState.new(3)
 	later.games = 9
 	check("기계 퀸은 판이 갈수록 커짐", Slot.queen_w(later) > Slot.queen_w(sl))
+	# 확률 단말기
+	var oq := RunState.new(3)
+	oq.coins = 100
+	check("단말기: 폰 빼기 (무게 0) → 릴에서 빠짐", Odds.tune(oq, "8", -1) and Odds.symbols(oq).size() == 16 and oq.coins == 97)
+	check("단말기: 두 번째 값 5", Odds.tune_price(oq) == 5)
+	var q0 := Slot.chance(Odds.symbols(oq), Slot.QUEEN)
+	check("단말기: 기계 퀸 줄이기 → 꽝 확률 줆", Odds.cut_queen(oq) and Slot.chance(Odds.symbols(oq), Slot.QUEEN) < q0)
+	check("단말기: 폰 종족 1단계 → 폰 버팀 +1", Odds.up_tribe(oq, "p") and Odds.tribe_lv(oq, "p") == 1)
+	var pt := Pinball.new(1)
+	pt.tribe = Odds.tribe(oq)
+	check("종족 강화가 핀볼에: 폰 버팀 4 · 돈 2", pt.hp_of("p") == 4 and pt.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
 	# 상납금 (5일마다)
 	check("상납: 5 · 10일째 밤", Tribute.due(5) and Tribute.due(10) and not Tribute.due(4))
 	check("상납: 1주 40 · 2주 126 · 3주 176", Tribute.amount(1) == 40 and Tribute.amount(2) == 126 and Tribute.amount(3) == 176, "%d %d" % [Tribute.amount(2), Tribute.amount(3)])
@@ -426,21 +437,29 @@ func _store() -> void:
 	check("카드: 잡음 3장까지", cards_ok and int(cr.cards["jam"]) == 3 and cr.coins == 100 - 18, "%s %d" % [cr.cards, cr.coins])
 	cr.hard = true
 	check("하드 ×1.5", Store.cheat_price(cr, "undo", 0) > Store.cheat_price(RunState.new(1), "undo", 0))
-	# 미션 기계 (11-30)
-	var mr := RunState.new(7)
-	var ok_all := true
-	for t in 300:
-		var ml := Missions.roll(mr)
-		if not Missions.valid(ml) or Missions.reel_words(ml, 0).size() != 4 or Missions.text(ml, 0) == "":
-			ok_all = false
-	check("미션: 300줄 모두 말이 됨", ok_all)
-	var mx := {"w": "w_mate", "side": "enemy", "pc": "p_k", "at": "a_file", "v": 0, "b": "b_none", "sp": "", "n": 0, "st": "", "stake": 2, "hold": [false, false, false, false], "prog": 0}
-	check("대국 내기: a열 메이트 배당 = 메이트 3 × 킹 1 × a열 3 = 9", Missions.odds(mr, mx) == 9, str(Missions.odds(mr, mx)))
-	check("대국 내기: 수당 = 판돈 × 배당", Missions.pay(mr, mx) == 18)
-	check("미션: 칸 판단", Missions.at_ok("a_file", 0, Board.name_to_sq("a4")) and Missions.at_ok("a_corner", 0, Board.name_to_sq("h8")) and not Missions.at_ok("a_center", 0, Board.name_to_sq("c4")) and Missions.at_ok("a_center", 0, Board.name_to_sq("e5")))
-	check("미션: 기물 판단", Missions.piece_ok("p_n", "n") and not Missions.piece_ok("p_any", "k") and Missions.piece_ok("p_k", "k"))
-	mr.charms.assign(["prophet"])
-	check("예언자 부적: 대국 내기 배당 +1", Missions.odds(mr, mx) == 10)
+	# 주간 미션 (14차)
+	var wr := RandomNumberGenerator.new()
+	wr.seed = 3
+	var wl := Weekly.roll(wr)
+	var ids_ok := wl.size() == 5 and bool(wl[0]["red"]) and not bool(wl[1]["red"])
+	var seen_ids := {}
+	for m in wl:
+		seen_ids[m["id"]] = true
+		if Weekly.text(m, 0) == "?" or Weekly.text(m, 0) == "":
+			ids_ok = false
+	check("주간 미션: 5장 · 서로 다름 · 첫 장 빨강", ids_ok and seen_ids.size() == 5)
+	var mb := Weekly.make("cap_b")
+	check("상대 비숍 잡기: 나이트는 안 셈 · 비숍이면 성공", not Weekly.count(mb, "cap", "n") and Weekly.count(mb, "cap", "b") and bool(mb["ok"]))
+	var mf2 := Weekly.make("fork2")
+	Weekly.count(mf2, "tac", "fork")
+	check("포크 2번: 두 번째에 성공", not bool(mf2["ok"]) and Weekly.count(mf2, "tac", "fork"))
+	var ms := Weekly.make("survive30")
+	check("30수 버티기: 29 는 아님 · 30 이면 성공", not Weekly.count(ms, "survive", 29) and Weekly.count(ms, "survive", 30))
+	check("빨간 필수 못 하면 상납금 ×1.25", Weekly.tax(wl) == 1.25 and Weekly.tax([Weekly.make("cap_b")]) == 1.0)
+	var wl2 := wl.duplicate(true)
+	Weekly.reroll(wl2, 0, wr)
+	check("바꾸기: 다른 미션 · 빨강 그대로", wl2[0]["id"] != wl[0]["id"] and bool(wl2[0]["red"]))
+	check("바꾸기 값 3 → 6 → 12", Weekly.reroll_price(0) == 3 and Weekly.reroll_price(2) == 12)
 
 
 func _engine() -> void:

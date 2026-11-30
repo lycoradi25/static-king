@@ -189,7 +189,7 @@ func _draw_end() -> void:
 	if game.broke:
 		txt(Vector2(0, 150), T.s("broke_sub"), 14, C_DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
 		txt(Vector2(0, 200), T.s("broke_title"), 33, C_RED, HORIZONTAL_ALIGNMENT_CENTER, W)
-		txt(Vector2(0, 246), T.s("broke_line") % [game.run.games, Tribute.this_week(game.run.games), game.run.coins], 12, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, W)
+		txt(Vector2(0, 246), T.s("broke_line") % [game.run.games, game.mission.tribute_amount(), game.run.coins], 12, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, W)
 		button(Rect2(W / 2 - 70, 300, 140, 28), T.s("new_normal"), "new_normal")
 		_draw_machine()
 		return
@@ -356,8 +356,11 @@ func _draw_result() -> void:
 		txt(Vector2(r.position.x, y), T.s("broken") % ", ".join(nm), 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 16
 	if not game.result_win and Tribute.due(game.run.games):
-		var amt := Tribute.this_week(game.run.games)
+		var amt := game.mission.tribute_amount()
 		txt(Vector2(r.position.x, y), T.s("tribute_now") % [amt, game.run.coins], 12, C_RED if game.run.coins < amt else C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 18
+		if amt > Tribute.this_week(game.run.games):
+			txt(Vector2(r.position.x, y), T.s("wk_tax"), 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+			y += 16
 	button(Rect2(r.get_center().x - 60, maxf(r.position.y + 236, y + 4), 120, 28), T.s("continue"), "next")
 

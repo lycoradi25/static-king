@@ -119,12 +119,12 @@ func drop(x: float) -> Dictionary:
 		if pos.x < r:
 			pos.x = r
 			vel.x = absf(vel.x) * wb
-			if flags.has("r"):
+			if flags.has("r") or int(tribe.get("r", 0)) > 0:
 				coins += _wall_pay(hits, t, pos)
 		elif pos.x > 8.0 - r:
 			pos.x = 8.0 - r
 			vel.x = -absf(vel.x) * wb
-			if flags.has("r"):
+			if flags.has("r") or int(tribe.get("r", 0)) > 0:
 				coins += _wall_pay(hits, t, pos)
 		if pos.y < -1.5:
 			pos.y = -1.5
@@ -200,11 +200,11 @@ func drop(x: float) -> Dictionary:
 			break
 	return {"path": path, "hits": hits, "coins": coins, "end": end, "promo_t": promo_t, "time": t}
 
-## 벽도 범퍼 (룩 3개 맞춤): +1 (+ 룩 종족 강화)
+## 벽도 범퍼 (룩 3개 맞춤 · 룩 종족 강화): +1 (+ 룩 종족 단계)
 func _wall_pay(hits: Array, t: float, pos: Vector2) -> int:
 	if not hits.is_empty() and t - float(hits[-1]["t"]) < 0.15 and int(hits[-1]["sq"]) == -1:
 		return 0
-	var n := 1 + int(tribe.get("r", 0))
+	var n := maxi(1, int(tribe.get("r", 0)))
 	hits.append({"t": t, "sq": -1, "coins": n, "broke": false, "pos": pos})
 	return n
 
@@ -230,7 +230,7 @@ func _kick(pc: Dictionary, n: Vector2, vel: Vector2) -> Vector2:
 			var sy := signf(n.y) if absf(n.y) > 0.2 else 1.0
 			if sx == 0.0:
 				sx = 1.0
-			return Vector2(sx, sy).normalized() * maxf(vel.length(), k)
+			return Vector2(sx, sy).normalized() * maxf(vel.length(), k + 0.8 * int(tribe.get("b", 0)))
 		"r":
 			# 옆으로 세게
 			var s := signf(n.x) if absf(n.x) > 0.05 else (1.0 if rng.randf() < 0.5 else -1.0)
@@ -239,7 +239,7 @@ func _kick(pc: Dictionary, n: Vector2, vel: Vector2) -> Vector2:
 			return n * maxf(vel.length(), k)
 		"k":
 			# 위로 쳐 올림
-			return Vector2(n.x * 2.5, -k)
+			return Vector2(n.x * 2.5, -k - 0.8 * int(tribe.get("k", 0)))
 	return vel
 
 ## 공 수를 다 쓰기 전에 구멍 · 장애물 둘 칸 고르기 (기물이 없는 칸, 시드 RNG)
