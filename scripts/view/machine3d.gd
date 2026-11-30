@@ -5,12 +5,12 @@ extends Node3D
 ## (11-30 사용자 "플레이어 기물은 직접 드래그나 클릭 두번으로 배치")
 ## (12-01 사용자 "지금 tv감성이 좋아. 핀볼도 그렇게" → 판 · 기물 · 공은 3D 대신 브라운관 속 2D · "크기 좀 다 키워봐" → SC)
 
-const POS := Vector3(0.95, 0.0, -1.35)
-const SC := 1.15                         # 기계 전체 크기 (12-01 키움)
-const SCR := Vector2(0.69, 0.953)        # 핀볼 화면 유리 (m, 기계 기준) = PinScreen 420 x 580 비율
-const BOARD_AT := Vector3(0.0, 1.42, 0.17) # 화면 가운데 (기계 기준)
+const POS := Vector3(1.05, 0.0, -1.3)
+const YAW := -17.0                       # 의자 쪽으로 돌림 (12-01 사용자 "배치도 … 플레이어 친화적이면서 구도도 보기 좋게")
+const SC := 1.2                          # 기계 전체 크기 (12-01 "크기 좀 다 키워봐" 1.15 → "핀볼 더 키우고" 1.3, 천장도 3 m 로)
+const SCR := Vector2(0.76, 1.05)        # 핀볼 화면 유리 (m, 기계 기준) = PinScreen 420 x 580 비율
+const BOARD_AT := Vector3(0.0, 1.47, 0.17) # 화면 가운데 (기계 기준)
 const TILT := -12.0
-const FOCUS := Vector3(0.95, 1.36, -1.2)
 const DRAG_MIN := 6.0
 const REEL_Y := 0.655
 
@@ -28,6 +28,7 @@ var _drag := {}                  # {"tray": k} | {"sq": i}, "at": 화면 자리,
 
 func _ready() -> void:
 	position = POS
+	rotation_degrees = Vector3(0, YAW, 0)
 	var red := B3.mat(Color(0.55, 0.08, 0.07), 0.45, 0.2)
 	var chrome := B3.mat(Color(0.8, 0.8, 0.78), 0.25, 0.9)
 	var dark := B3.mat(Color(0.06, 0.05, 0.05), 0.6)
@@ -55,8 +56,8 @@ func _ready() -> void:
 	board_root.position = BOARD_AT
 	board_root.rotation_degrees = Vector3(TILT, 0, 0)
 	add_child(board_root)
-	B3.box(board_root, Vector3(0.9, 1.1, 0.12), Vector3(0, 0, -0.07), red)
-	B3.box(board_root, Vector3(0.78, 1.03, 0.02), Vector3(0, 0, 0.0), B3.mat(Color(0.05, 0.05, 0.05), 0.4))
+	B3.box(board_root, Vector3(0.94, 1.2, 0.12), Vector3(0, 0, -0.07), red)
+	B3.box(board_root, Vector3(0.84, 1.13, 0.02), Vector3(0, 0, 0.0), B3.mat(Color(0.05, 0.05, 0.05), 0.4))
 	var vp := SubViewport.new()
 	vp.size = Vector2i(PinScreen.W, PinScreen.H)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -75,10 +76,10 @@ func _ready() -> void:
 	glass.position = Vector3(0, 0, 0.012)
 	board_root.add_child(glass)
 	# 꼭대기 전광판
-	var top := B3.box(self, Vector3(0.9, 0.16, 0.14), Vector3(0, 2.07, 0.05), dark)
+	var top := B3.box(self, Vector3(0.94, 0.16, 0.14), Vector3(0, 2.15, 0.05), dark)
 	_marquee = B3.label(top, "777", Vector3(0, 0, 0.071), 0.07, Color(1.0, 0.75, 0.3))
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 1.85, 0.5)
+	lamp.position = Vector3(0, 1.95, 0.5)
 	lamp.light_color = Color(1.0, 0.9, 0.75)
 	lamp.light_energy = 0.4
 	lamp.omni_range = 1.4
@@ -87,7 +88,16 @@ func _ready() -> void:
 
 ## 누르면 다가가는 범위 (방 기준)
 func aabb() -> AABB:
-	return AABB(POS + Vector3(-0.5, 0.0, -0.35) * SC, Vector3(1.1, 2.2, 0.75) * SC)
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(YAW)).scaled(Vector3.ONE * SC), POS)
+	return xf * AABB(Vector3(-0.5, 0.0, -0.35), Vector3(1.1, 2.3, 0.75))
+
+## 기계 시선: 화면과 릴이 한눈에 (기계가 돌아간 만큼 같이 돎)
+func view_xf() -> Transform3D:
+	var gx := global_transform
+	var c := gx * Vector3(0, 1.12, 0.3)
+	var t := Transform3D()
+	t.origin = gx * Vector3(0, 1.2, 1.95)
+	return t.looking_at(c, Vector3.UP)
 
 # ---------- 매 프레임 ----------
 func sync(dt: float) -> void:

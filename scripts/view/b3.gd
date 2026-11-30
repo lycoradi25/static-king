@@ -5,6 +5,26 @@ extends RefCounted
 static var _mats := {}
 static var _font_ui: Font
 static var _font_piece: Font
+static var _grime: ImageTexture
+static var grime_on := true      # 때 · 얼룩 무늬 (12-01 CloverPit 느낌). 글 · 빛나는 것 · 투명한 것에는 안 씀
+
+## 때 무늬 (64x64, 이음매 없음, 시드 고정): 0.72 ~ 1.1 밝기로 색에 곱함
+static func grime() -> ImageTexture:
+	if _grime == null:
+		var n := FastNoiseLite.new()
+		n.seed = 7
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.frequency = 0.06
+		n.fractal_octaves = 4
+		var img := n.get_seamless_image(64, 64)
+		img.convert(Image.FORMAT_RGB8)
+		for y in 64:
+			for x in 64:
+				var v := img.get_pixel(x, y).r
+				var k := clampf(0.72 + v * 0.42, 0.0, 1.0)
+				img.set_pixel(x, y, Color(k, k * 0.98, k * 0.95))
+		_grime = ImageTexture.create_from_image(img)
+	return _grime
 
 static func mat(col: Color, rough: float = 0.85, metal: float = 0.0, emit: float = 0.0) -> StandardMaterial3D:
 	var key := "%s|%.2f|%.2f|%.2f" % [col.to_html(), rough, metal, emit]
@@ -16,6 +36,12 @@ static func mat(col: Color, rough: float = 0.85, metal: float = 0.0, emit: float
 	m.metallic = metal
 	if col.a < 1.0:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if grime_on and col.a >= 1.0 and emit <= 0.0:
+		m.albedo_texture = grime()
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3(1.6, 1.6, 1.6)
 	if emit > 0.0:
 		m.emission_enabled = true
 		m.emission = col

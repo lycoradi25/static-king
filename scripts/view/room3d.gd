@@ -35,6 +35,8 @@ var _stickers: Array = []            # 부적 스티커 [MeshInstance3D, Label3D
 var _hit_t: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var _targets: Array = []             # 누르면 다가가는 것 [AABB, 시선 이름]
 var back: BackWall3D                 # 뒤 벽 (게시판 · 단말기 · 자판기)
+var post: ShaderMaterial             # 화면 효과 (psx_post.gdshader, 12-01 CloverPit 느낌)
+var post_on := true
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
@@ -43,7 +45,11 @@ func _ready() -> void:
 	e.background_color = Color(0.02, 0.018, 0.015)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.55, 0.45, 0.38)
-	e.ambient_light_energy = 0.35
+	e.ambient_light_energy = 0.24
+	# 12-01 CloverPit 느낌: 어두운 방 + 빛 웅덩이 + 옅은 안개
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.07, 0.05, 0.035)
+	e.fog_density = 0.07
 	env.environment = e
 	add_child(env)
 	cam = Camera3D.new()
@@ -52,6 +58,15 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	cam.transform = view_xf("front")
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post = ShaderMaterial.new()
+	post.shader = load("res://shaders/psx_post.gdshader")
+	rect.material = post
+	layer.add_child(rect)
 	_build_room()
 	_build_desk()
 	_build_tv()
@@ -62,9 +77,9 @@ func _ready() -> void:
 	_targets.append([AABB(_tp(Vector3(-0.45, 0, -0.55)), Vector3(0.9, 0.7, 0.62) * TVK), "tv"])
 	_targets.append([machine.aabb(), "machine"])
 	_targets.append([AABB(Vector3(-1.6, 0.6, -1.3), Vector3(2.0, 0.2, 0.9)), "desk"])
-	_targets.append([AABB(Vector3(-1.75, 0.9, 2.4), Vector3(1.4, 0.9, 0.1)), "board"])
-	_targets.append([AABB(Vector3(-0.42, 0.76, 1.95), Vector3(0.84, 0.7, 0.5)), "term"])
-	_targets.append([AABB(Vector3(0.66, 0.0, 1.85), Vector3(0.88, 2.25, 0.7)), "vend"])
+	_targets.append([AABB(Vector3(-2.15, 0.95, 2.4), Vector3(1.4, 0.9, 0.1)), "board"])
+	_targets.append([AABB(Vector3(-0.6, 0.75, 1.95), Vector3(1.2, 0.8, 0.55)), "term"])
+	_targets.append([AABB(Vector3(0.86, 0.0, 1.85), Vector3(0.88, 2.25, 0.7)), "vend"])
 
 ## 시선마다 카메라 자리
 func view_xf(v: String) -> Transform3D:
@@ -75,27 +90,25 @@ func view_xf(v: String) -> Transform3D:
 			t.origin = TV_POS + Vector3(0, 0, d)
 			return t.looking_at(TV_POS, Vector3.UP)
 		"machine":
-			var c := Machine3D.FOCUS
-			t.origin = c + Vector3(0, 0.12, 1.95)
-			return t.looking_at(c, Vector3.UP)
+			return machine.view_xf()
 		"back":
-			t.origin = Vector3(0.0, 1.35, -0.75)
-			return t.looking_at(Vector3(0.0, 1.2, 2.4), Vector3.UP)
+			t.origin = Vector3(-0.1, 1.45, -0.5)
+			return t.looking_at(Vector3(0.0, 1.25, 2.4), Vector3.UP)
 		"board":
-			t.origin = Vector3(-1.05, 1.35, 1.4)
-			return t.looking_at(Vector3(-1.05, 1.35, 2.45), Vector3.UP)
+			t.origin = Vector3(-1.45, 1.4, 1.35)
+			return t.looking_at(Vector3(-1.45, 1.4, 2.45), Vector3.UP)
 		"term":
 			var tc := back.term_glass.global_position
 			t.origin = tc + Vector3(0, 0, -((BackWall3D.TERM_SIZE.y * BackWall3D.TERM_K * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))))
 			return t.looking_at(tc, Vector3.UP)
 		"vend":
-			t.origin = Vector3(1.1, 1.45, 0.15)
-			return t.looking_at(Vector3(1.1, 1.4, 2.2), Vector3.UP)
+			t.origin = Vector3(1.3, 1.45, 0.15)
+			return t.looking_at(Vector3(1.3, 1.4, 2.2), Vector3.UP)
 		"desk":
 			t.origin = Vector3(-0.6, 1.7, 0.5)
 			return t.looking_at(Vector3(-0.6, 0.78, -0.75), Vector3.UP)
-	t.origin = Vector3(0.15, 1.5, 1.75)
-	return t.looking_at(Vector3(0.15, 1.3, -1.4), Vector3.UP)
+	t.origin = Vector3(0.22, 1.55, 1.9)
+	return t.looking_at(Vector3(0.22, 1.42, -1.4), Vector3.UP)
 
 func go(v: String) -> void:
 	if v == view:
@@ -128,6 +141,7 @@ func _process(dt: float) -> void:
 	if shake > 0.0:
 		x.origin += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.0015
 	cam.transform = x
+	_update_post()
 	tv_mat.set_shader_parameter("noise", noise)
 	tv_mat.set_shader_parameter("glow", glow)
 	_update_desk()
@@ -137,6 +151,20 @@ func _process(dt: float) -> void:
 		back.game = game
 		back.sync()
 		machine.sync(dt)
+
+## 화면 효과 세기: 둘러볼 때 = 큰 점 · 글을 읽는 시선 (TV · 단말기 · 기계) = 작은 점 (글이 뭉개지지 않게)
+func _update_post() -> void:
+	var px := 3.0
+	var lv := 18.0
+	if view in ["tv", "term"]:
+		px = 1.0
+		lv = 40.0
+	elif view in ["machine", "board", "vend", "desk"]:
+		px = 2.0
+		lv = 28.0
+	post.set_shader_parameter("pixel", px if post_on else 1.0)
+	post.set_shader_parameter("levels", lv if post_on else 255.0)
+	post.set_shader_parameter("dither", 1.0 if post_on else 0.0)
 
 # ---------- 입력 ----------
 ## 마우스 → TV 속 좌표 (TV 시선이 아니면 (-1, -1))
@@ -213,24 +241,24 @@ func _build_room() -> void:
 	var wall := B3.mat(Color(0.27, 0.22, 0.17))
 	var floor_m := B3.mat(Color(0.16, 0.11, 0.08))
 	B3.box(self, Vector3(5.0, 0.05, 4.6), Vector3(0, -0.025, 0.2), floor_m)
-	B3.box(self, Vector3(5.0, 0.05, 4.6), Vector3(0, 2.625, 0.2), B3.mat(Color(0.12, 0.1, 0.08)))
-	B3.box(self, Vector3(5.0, 2.6, 0.05), Vector3(0, 1.3, -2.05), wall)
-	B3.box(self, Vector3(5.0, 2.6, 0.05), Vector3(0, 1.3, 2.5), wall)
-	B3.box(self, Vector3(0.05, 2.6, 4.6), Vector3(-2.5, 1.3, 0.2), wall)
-	B3.box(self, Vector3(0.05, 2.6, 4.6), Vector3(2.5, 1.3, 0.2), wall)
+	B3.box(self, Vector3(5.0, 0.05, 4.6), Vector3(0, 3.025, 0.2), B3.mat(Color(0.12, 0.1, 0.08)))
+	B3.box(self, Vector3(5.0, 3.0, 0.05), Vector3(0, 1.5, -2.05), wall)
+	B3.box(self, Vector3(5.0, 3.0, 0.05), Vector3(0, 1.5, 2.5), wall)
+	B3.box(self, Vector3(0.05, 3.0, 4.6), Vector3(-2.5, 1.5, 0.2), wall)
+	B3.box(self, Vector3(0.05, 3.0, 4.6), Vector3(2.5, 1.5, 0.2), wall)
 	# 벽 아래 나무 판 · 위 몰딩
 	for z in [-2.02, 2.47]:
 		B3.box(self, Vector3(5.0, 0.9, 0.02), Vector3(0, 0.45, z), B3.mat(Color(0.2, 0.13, 0.09)))
 	# 천장 전구 (빛)
 	var bulb := OmniLight3D.new()
-	bulb.position = Vector3(0.0, 2.3, -0.3)
+	bulb.position = Vector3(0.0, 2.55, -0.1)
 	bulb.light_color = Color(1.0, 0.82, 0.6)
 	bulb.light_energy = 1.6
 	bulb.omni_range = 6.0
 	bulb.shadow_enabled = true
 	add_child(bulb)
-	B3.ball(self, 0.06, Vector3(0.0, 2.38, -0.3), B3.mat(Color(1.0, 0.9, 0.7), 0.5, 0.0, 2.0))
-	B3.cyl(self, 0.005, 0.22, Vector3(0.0, 2.5, -0.3), B3.mat(Color(0.05, 0.05, 0.05)))
+	B3.ball(self, 0.06, Vector3(0.0, 2.63, -0.1), B3.mat(Color(1.0, 0.9, 0.7), 0.5, 0.0, 2.0))
+	B3.cyl(self, 0.005, 0.36, Vector3(0.0, 2.84, -0.1), B3.mat(Color(0.05, 0.05, 0.05)))
 	# 기계 쪽 붉은 빛
 	var red := OmniLight3D.new()
 	red.position = Vector3(1.0, 1.9, -0.6)
@@ -238,6 +266,14 @@ func _build_room() -> void:
 	red.light_energy = 0.7
 	red.omni_range = 2.5
 	add_child(red)
+	# 화면 빛: TV 앞 (푸른 초록) · 단말기 (초록) · 자판기 (빨강)
+	for l in [[Vector3(-0.6, 1.25, -0.25), Color(0.55, 0.85, 0.75), 0.45, 1.6], [Vector3(0.0, 1.2, 1.75), Color(0.35, 1.0, 0.5), 0.5, 1.7], [Vector3(1.3, 1.7, 1.55), Color(1.0, 0.3, 0.25), 0.5, 1.8]]:
+		var o := OmniLight3D.new()
+		o.position = l[0]
+		o.light_color = l[1]
+		o.light_energy = l[2]
+		o.omni_range = l[3]
+		add_child(o)
 
 func _build_desk() -> void:
 	var wood := B3.mat(Color(0.36, 0.22, 0.13), 0.7)
