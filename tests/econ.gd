@@ -19,7 +19,7 @@ func _init() -> void:
 			break
 	g.tut.step = ""
 	g.menu.autosave = false
-	g.engine.think_ms = int(args.get("black_ms", 200))
+	g.machine_ms = int(args.get("black_ms", 200))
 	w.think_ms = int(args.get("white_ms", 20))
 	var mode: String = args.get("white", "fish")
 	var r := RandomNumberGenerator.new()

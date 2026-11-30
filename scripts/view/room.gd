@@ -27,8 +27,8 @@ var run: RunState                 # 부적 스티커 (TV 오른쪽 벽)
 var mouse := Vector2(-1, -1)
 var overlay: Control              # TV 화면 위 (부적 설명)
 var _tip := -1
-var _hit: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 부적이 터진 뒤 흔들림 (칸마다)
-var _labels: Array[String] = ["", "", "", "", "", ""]     # 터질 때 스티커 옆에 뜨는 글 ("+3" · "×2")
+var _hit: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 부적이 터진 뒤 흔들림 (칸마다)
+var _labels: Array[String] = ["", "", "", "", "", "", "", ""]     # 터질 때 스티커 옆에 뜨는 글 ("+3" · "×2")
 
 func _ready() -> void:
 	font = load("res://assets/fonts/Galmuri11-Bold.ttf")
@@ -217,9 +217,14 @@ func hit(i: int, label: String = "") -> void:
 func charm_rect(i: int) -> Rect2:
 	var t := tv_rect()
 	var k := scale_k()
-	var w := 118.0 * k
-	var x := minf(t.end.x + 26.0 * k, size.x - w - 8.0)
-	return Rect2(x, t.position.y + (40.0 + i * 92.0) * k, w, 70.0 * k)
+	if run == null or run.slots <= 5:
+		var w := 118.0 * k
+		var x := minf(t.end.x + 26.0 * k, size.x - w - 8.0)
+		return Rect2(x, t.position.y + (40.0 + i * 92.0) * k, w, 70.0 * k)
+	# 칸이 6개 넘으면 두 줄 (11-30 부적 칸 8 까지)
+	var w2 := 100.0 * k
+	var x2 := minf(t.end.x + 14.0 * k, size.x - 2.0 * w2 - 20.0)
+	return Rect2(x2 + (i / 4) * (w2 + 8.0 * k), t.position.y + (40.0 + (i % 4) * 92.0) * k, w2, 70.0 * k)
 
 ## 부적 스티커: 갈래 색 종이 + 표시 + 이름. 마우스를 올리면 설명. 터지면 흔들리고 빛남
 func _draw_charms(t: Rect2, k: float) -> void:

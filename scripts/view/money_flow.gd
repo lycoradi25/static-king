@@ -5,9 +5,37 @@ extends RefCounted
 ## 이번 판 숫자 (earned · banked · banks · caps_n · lost · comfort) 는 Game 에 둠 (화면이 읽음).
 
 var g: Game
+var viewers := 0             # 관객 (전술 · 연쇄 · 능력 · 사기마다 +1, 관객 부적이 돈으로)
+var spent := 0               # 이번 판 사기에 쓴 돈 (위조지폐)
+var last_lost := {}          # 방금 잃은 내 기물 {"v": 값, "at": 수} (희생 환급)
+var safe_from := 0           # 마지막으로 기물을 잃은 수 (무사고)
+var insured := false         # 기물 보험을 이미 받았나
+var wagered := false         # 판돈을 이미 받았나
+var back := 0                # 지고 돌려받은 돈 (주식 · 위조지폐 · 관객) — 결과 화면
 
 func _init(game: Game) -> void:
 	g = game
+
+func reset() -> void:
+	viewers = 0
+	spent = 0
+	last_lost = {}
+	safe_from = 0
+	insured = false
+	wagered = false
+	back = 0
+
+## 무르기용
+func snap() -> Dictionary:
+	return {"viewers": viewers, "spent": spent, "last_lost": last_lost.duplicate(), "safe_from": safe_from, "insured": insured, "wagered": wagered}
+
+func unsnap(d: Dictionary) -> void:
+	viewers = d["viewers"]
+	spent = d["spent"]
+	last_lost = (d["last_lost"] as Dictionary).duplicate()
+	safe_from = d["safe_from"]
+	insured = d["insured"]
+	wagered = d["wagered"]
 
 ## 판 시작 돈 (이자 · 진화의 표): 저금한 돈으로 셈 (지면 안 잃음)
 func on_start() -> void:
@@ -19,8 +47,14 @@ func on_start() -> void:
 	g.fx.emit("pop", {"sq": -1, "text": "%s +%d" % [T.s("charm_start"), n], "delay": 1.0})
 	g.fx.emit("charm", {"hits": st["hits"], "labels": st["labels"], "delay": 1.0})
 
-## 기계가 내 기물을 잡음 → 유리 대포 벌금
+## 기계가 내 기물을 잡음 → 유리 대포 벌금 · 기물 보험 · 희생 환급 준비 · 무사고 끊김
 func lost_piece(to: int, cap: String) -> void:
+	var v := Pieces.value(cap)
+	last_lost = {"v": v, "at": g.moves_used}
+	safe_from = g.moves_used
+	if g.mods.has("insure") and not insured:
+		insured = true
+		pay(to, Store.name_of("insure", T.lang), v * int(Store.rule("insure_mul", 3)), 0.3)
 	var fine := mini(g.run.coins, Charms.on_lost_piece(g.run))
 	if fine > 0:
 		g.run.coins -= fine
@@ -30,13 +64,21 @@ func lost_piece(to: int, cap: String) -> void:
 	if g.logging:
 		g.ev_log.append({"k": "lost", "v": Pieces.value(cap), "moves": g.moves_used})
 
-## 주 수입 = 잡기 (부적: 현상금 · 큰 사냥 · 폰의 꿈 · 연쇄 · 늦은 밤 …)
+## 주 수입 = 잡기 (부적: 현상금 · 큰 사냥 · 폰의 꿈 · 연쇄 · 늦은 밤 · 처형 · 굴욕 · 배신자 · 희생 환급 …)
 func capture(to: int, cap: String, mover: String, mult: int, again: bool) -> void:
 	var v := Pieces.value(cap) * mult
+	var refund := 0
+	if not last_lost.is_empty() and g.moves_used - int(last_lost["at"]) <= 3 and Pieces.value(cap) > int(last_lost["v"]):
+		refund = int(last_lost["v"])
+		last_lost = {}
+	if again:
+		viewers += 1
+	var turn := bool((g.board.meta.get(to, {}) as Dictionary).get("turncoat", false))
 	if g.logging:
 		g.ev_log.append({"k": "cap", "v": v, "mover": mover, "look": Pieces.look(mover), "moves": g.moves_used, "again": again, "eval": g.eval_target})
 	g.caps_n += 1
-	var c := Charms.capture(g.run, v, {"mover": mover, "look": Pieces.look(mover), "moves": g.moves_used, "again": again, "k": g.caps_n, "eval": g.eval_target})
+	var c := Charms.capture(g.run, v, {"mover": mover, "look": Pieces.look(mover), "moves": g.moves_used, "again": again, "k": g.caps_n, "eval": g.eval_target,
+		"up": Pieces.tier(cap) > 0, "turn": turn, "refund": refund})
 	pay(to, "", c["n"], 0.0, c["hits"], c["labels"])
 
 ## 전술 돈 (체크 · 포크 · 디스커버드). 점술사 ×2 · 여제 체크 ×3
@@ -50,6 +92,7 @@ func tactics(before: Board, m: String, mover: String, mult: int) -> void:
 			n *= 3
 		if g.logging:
 			g.ev_log.append({"k": "tac", "kind": t[0], "v": n, "moves": g.moves_used})
+		viewers += 1
 		var c := Charms.tactic(rs, t[0], n)
 		pay(t[2], T.s(t[0]), c["n"], 0.12 * k, c["hits"], c["labels"])
 		k += 1
@@ -63,7 +106,7 @@ func bank() -> void:
 	g.banks += 1
 	if g.logging:
 		g.ev_log.append({"k": "bank", "n": g.banks, "moves": g.moves_used, "pieces": my_count()})
-	var c := Charms.bank_pay(g.run, g.banks, my_count())
+	var c := Charms.bank_pay(g.run, g.banks, my_count(), g.moves_used - safe_from)
 	pay(-1, T.s("survive"), c["n"], 0.25, c["hits"], c["labels"])
 	g.banked = g.earned
 	g.fx.emit("pop", {"sq": -1, "text": T.s("banked"), "delay": 0.0})
@@ -94,7 +137,32 @@ func pay(sq_i: int, label: String, n: int, delay: float = 0.0, hits: Array = [],
 	if not hits.is_empty():
 		g.fx.emit("charm", {"hits": hits, "labels": labels, "delay": delay})
 
-## 짐: 저금 안 한 돈의 일부를 잃음 (보험 부적 = 0) → 보험금 → 첫 판 위로금
+## 평가가 크게 움직임 (기계 분노 · 공매도). prev · now = 백 기준 센티폰
+func swing(prev: float, now: float) -> void:
+	var c := Charms.swing(g.run, now - prev)
+	if int(c["n"]) > 0:
+		pay(-1, T.s("swing"), c["n"], 0.4, c["hits"], c["labels"])
+
+## 판돈: 이만큼 버티면 ×배수
+func check_wager() -> void:
+	if wagered or not g.mods.has("wager") or g.moves_used < int(Store.rule("wager_moves", 35)):
+		return
+	wagered = true
+	var n := int(g.mods["wager"]) * int(Store.rule("wager_mul", 3)) * Charms.roller_mul(g.run)
+	pay(-1, Store.name_of("wager", T.lang), n, 0.2, Charms.slots_of(g.run, "highroller"), [])
+	g.fx.emit("glow", {"amt": 1.0})
+
+## 판 끝 (이기든 지든): 관객 돈
+func on_end() -> void:
+	var a := Charms.audience_pay(g.run)
+	if a > 0 and viewers > 0:
+		var n := Charms.final(g.run, viewers * a)
+		g.run.add(n)
+		back += n
+		g.fx.emit("pop", {"sq": -1, "text": "%s %d → +%d" % [T.s("fans"), viewers, n], "delay": 0.6})
+		g.fx.emit("charm", {"hits": Charms.slots_of(g.run, "audience"), "labels": ["+%d" % n], "delay": 0.6})
+
+## 짐: 저금 안 한 돈의 일부를 잃음 (보험 부적 = 0) → 보험금 → 주식 · 위조지폐 (질 때 버는 돈) → 첫 판 위로금
 func on_loss() -> void:
 	var rs := g.run
 	var pct := Charms.loss_pct(rs)
@@ -106,6 +174,23 @@ func on_loss() -> void:
 		rs.add(ins)
 		g.fx.emit("pop", {"sq": -1, "text": "%s +%d" % [Charms.name_of("insurance", T.lang), ins], "delay": 0.4})
 		g.fx.emit("charm", {"hits": Charms.slots_of(rs, "insurance"), "labels": ["+%d" % ins], "delay": 0.4})
+	# 기계 주식: 판이 끝난 평가로 저절로 팖 (메이트 = 가장 비쌈)
+	if rs.stock > 0:
+		var ev := -1500.0 if g.result_reason == "mated" else g.eval_target
+		var n := rs.stock * Store.stock_price(ev) * Charms.stock_mul(rs)
+		rs.stock = 0
+		rs.add(n)
+		back += n
+		g.fx.emit("pop", {"sq": -1, "text": "%s +%d" % [Store.name_of("stock", T.lang), n], "delay": 0.8})
+		if Charms.has(rs, "holder"):
+			g.fx.emit("charm", {"hits": Charms.slots_of(rs, "holder"), "labels": ["+%d" % n], "delay": 0.8})
+	# 위조지폐: 사기에 쓴 돈의 일부
+	var cp := Charms.counterfeit_pct(rs)
+	if cp > 0 and spent > 0:
+		var n2 := int(ceil(spent * cp / 100.0))
+		rs.add(n2)
+		back += n2
+		g.fx.emit("charm", {"hits": Charms.slots_of(rs, "counterfeit"), "labels": ["+%d" % n2], "delay": 1.0})
 	# 첫 판 위로금: 무엇이든 하나는 살 수 있게
 	if rs.games == 1 and not rs.hard:
 		g.comfort = maxi(0, int(rs.cfg("first_comfort", 5)) - rs.coins)

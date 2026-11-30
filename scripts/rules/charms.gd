@@ -62,13 +62,18 @@ static func has(rs: RunState, id: String) -> bool:
 
 ## 확률 % (편자가 키움)
 static func _chance(rs: RunState, id: String) -> int:
-	var c := int(val(id, "chance", 0))
+	var c := int(val(id, "chance", 0)) + int(rs.stacks.get("hot", 0))
 	for i in slots_of(rs, "horseshoe"):
 		c *= amt_at(rs, i)
 	return mini(100, c)
 
 static func _roll(rs: RunState, id: String) -> bool:
-	return rs.rng.randi_range(1, 100) <= _chance(rs, id)
+	var ok := rs.rng.randi_range(1, 100) <= _chance(rs, id)
+	# 도박꾼: 터질 때마다 이번 판 확률이 오름 (판 시작에 "hot" 지움)
+	if ok:
+		for i in slots_of(rs, "gambler"):
+			rs.stacks["hot"] = int(rs.stacks.get("hot", 0)) + amt_at(rs, i)
+	return ok
 
 ## 갈래 수 (무지개)
 static func kinds(rs: RunState) -> int:
@@ -83,7 +88,8 @@ static func _hit(r: Dictionary, i: int, label: String) -> void:
 	r["labels"].append(label)
 
 ## 잡기 돈. info = {"mover": 잡은 기물 이름, "look": 모양 (n · b · r …), "moves": 둔 수, "k": 이번 판 몇 번째 잡기,
-##   "again": 한 번 더 두기 중, "power": 능력으로 잡음, "eval": 평가 (백 기준 센티폰)}
+##   "again": 한 번 더 두기 중, "power": 능력으로 잡음, "eval": 평가 (백 기준 센티폰),
+##   "up": 기계가 강화한 기물을 잡음, "turn": 매수한 기물이 잡음, "refund": 희생 환급 (잃은 기물 값, 0 = 없음)}
 static func capture(rs: RunState, value: int, info: Dictionary) -> Dictionary:
 	var r := {"n": value, "hits": [], "labels": []}
 	var look := str(info.get("look", ""))
@@ -108,6 +114,8 @@ static func capture(rs: RunState, value: int, info: Dictionary) -> Dictionary:
 				add = hunts * a   # 자기 포함 (사냥꾼 모임도 사냥 갈래)
 			"rainbow": add = maxi(0, kinds(rs) - 1) * a
 			"altar": add = int(rs.stacks.get("altar", 0)) * a
+			"execute": add = a if info.get("up", false) else 0
+			"refund": add = int(info.get("refund", 0)) * a
 		if add > 0:
 			r["n"] += add
 			_hit(r, i, "+%d" % add)
@@ -121,6 +129,9 @@ static func capture(rs: RunState, value: int, info: Dictionary) -> Dictionary:
 			"comeback": mul = a if float(info.get("eval", 0.0)) <= -500.0 else 1
 			"dice": mul = a if _roll(rs, "dice") else 1
 			"glass", "cursedcoin", "timebomb": mul = a
+			"humble": mul = a if look == "p" and value >= 5 and not info.get("power", false) else 1
+			"tower": mul = clampi(1 + rs.coins / 50, 1, a)
+			"turncoat": mul = a if info.get("turn", false) else 1
 		if mul > 1:
 			r["n"] *= mul
 			_hit(r, i, "×%d" % mul)
@@ -154,7 +165,7 @@ static func bank_every(rs: RunState) -> int:
 	return maxi(4, e)
 
 ## k 번째 저금 (1, 2, 3 …) 때 받는 버팀 돈. pieces = 판 위 내 기물 수 (킹 빼고)
-static func bank_pay(rs: RunState, k: int, pieces: int = 0) -> Dictionary:
+static func bank_pay(rs: RunState, k: int, pieces: int = 0, streak: int = 0) -> Dictionary:
 	var r := {"n": k, "hits": [], "labels": []}
 	for i in rs.charms.size():
 		var a := amt_at(rs, i)
@@ -164,6 +175,7 @@ static func bank_pay(rs: RunState, k: int, pieces: int = 0) -> Dictionary:
 			"turtle": add = (pieces / 4) * a
 			"scar": add = (int(rs.stacks.get("scar", 0)) / 2) * a
 			"lottery": add = a if _roll(rs, "lottery") else 0
+			"streak": add = (streak / 5) * a
 		if add > 0:
 			r["n"] += add
 			_hit(r, i, "+%d" % add)
@@ -244,6 +256,59 @@ static func on_fuse(rs: RunState) -> int:
 		return 0
 	rs.stacks["altar"] = int(rs.stacks.get("altar", 0)) + 1
 	return 8
+
+# ---------- 사기 · 기세 (11-30) ----------
+## 평가가 크게 움직임 (delta = 백 기준 센티폰 변화): 기계 분노 (내 쪽으로) · 공매도 (떨어짐)
+static func swing(rs: RunState, delta: float) -> Dictionary:
+	var r := {"n": 0, "hits": [], "labels": []}
+	for i in rs.charms.size():
+		var a := amt_at(rs, i)
+		var add := 0
+		match rs.charms[i]:
+			"rage": add = a if delta >= 300.0 else 0
+			"short": add = a if delta <= -300.0 else 0
+		if add > 0:
+			r["n"] += add
+			_hit(r, i, "+%d" % add)
+	return r
+
+## 판 중 사기 값 깎기 (공범)
+static func cheat_discount(rs: RunState) -> int:
+	var d := 0
+	for i in slots_of(rs, "accomplice"):
+		d += amt_at(rs, i)
+	return d
+
+## 주식 칸 더 (대주주) · 지면 받는 주식 돈 배수
+static func stock_bonus(rs: RunState) -> int:
+	return 2 * slots_of(rs, "holder").size()
+
+static func stock_mul(rs: RunState) -> int:
+	var m := 1
+	for i in slots_of(rs, "holder"):
+		m *= amt_at(rs, i)
+	return m
+
+## 지면 사기에 쓴 돈 중 돌려받는 % (위조지폐)
+static func counterfeit_pct(rs: RunState) -> int:
+	var p := 0
+	for i in slots_of(rs, "counterfeit"):
+		p += amt_at(rs, i)
+	return mini(100, p)
+
+## 관객 한 명당 돈 (0 = 관객 부적 없음)
+static func audience_pay(rs: RunState) -> int:
+	var n := 0
+	for i in slots_of(rs, "audience"):
+		n += amt_at(rs, i)
+	return n
+
+## 판돈 · 예언 배수 (큰손)
+static func roller_mul(rs: RunState) -> int:
+	var m := 1
+	for i in slots_of(rs, "highroller"):
+		m *= amt_at(rs, i)
+	return m
 
 static func can_sell(id: String) -> bool:
 	return not bool(val(id, "nosell", false))

@@ -23,6 +23,7 @@ func show(evs: Array, mult: int = 1, big: bool = false) -> void:
 					game.ev_log.append({"k": "cap", "v": v, "mover": "", "look": "", "moves": game.moves_used, "again": not game.bonus.is_empty(), "power": true, "eval": game.eval_target})
 				# 능력으로 잡아도 잡기 돈 (부적: 도화선 등)
 				game.caps_n += 1
+				game.money.viewers += 1
 				var c := Charms.capture(game.run, v, {"power": true, "moves": game.moves_used, "again": not game.bonus.is_empty(), "k": game.caps_n, "eval": game.eval_target})
 				v = Charms.final(game.run, c["n"])
 				game.run.add(v)

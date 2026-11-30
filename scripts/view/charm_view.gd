@@ -16,6 +16,8 @@ static func group_color(id: String) -> Color:
 		"luck": return Color(0.40, 0.90, 0.90)
 		"special": return Color(1.0, 0.75, 0.25)
 		"curse": return Color(0.75, 0.15, 0.25)
+		"swing": return Color(0.55, 0.95, 0.40)
+		"cheat": return Color(1.0, 0.45, 0.75)
 	return TvScreen.C_TEXT
 
 ## 돌려줌 = 쓴 아래 y
@@ -27,7 +29,7 @@ static func shop(s: TvScreen, y: float) -> float:
 			s.para(Vector2(X, y + 10), T.s("charm_later"), 11, TvScreen.C_DIM, WD)
 		return y + 20
 	s.txt(Vector2(X, y + 10), "%s  %d/%d" % [T.s("charms"), rs.charms.size(), slots], 11, TvScreen.C_ACCENT)
-	if slots < int(rs.cfg("charm_slots_max", 5)):
+	if slots < int(rs.cfg("charm_slots_max", 8)):
 		s.button(Rect2(X + 112, y, 70, 15), "%s ● %d" % [T.s("slot_buy"), rs.slot_price()], "slot", rs.can_buy_slot(), 9)
 	y += 16
 	for i in slots:
@@ -45,7 +47,7 @@ static func shop(s: TvScreen, y: float) -> float:
 				s.txt(Vector2(X + 144, y + 12), T.s("nosell"), 9, TvScreen.C_RED)
 		else:
 			s.txt(Vector2(X + 8, y + 12), "· " + T.s("charm_empty"), 11, TvScreen.C_DIM)
-		y += 18
+		y += 16 if slots > 5 else 18
 	if rs.offers.is_empty():
 		return y
 	y += 4

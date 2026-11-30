@@ -15,6 +15,7 @@ func _init() -> void:
 	_monsters()
 	_tactics()
 	_run_state()
+	_store()
 	await _engine()
 	print("RESULT ", "OK" if fails == 0 else "%d FAIL" % fails)
 	quit(1 if fails > 0 else 0)
@@ -266,11 +267,11 @@ func _run_state() -> void:
 	var b0 := sr.bought
 	var first: String = sr.offers[0]
 	check("부적 사기", sr.buy_charm(first) and sr.charms == [first] and sr.bought == b0 + 1)
-	sr.charms.assign(["bounty", "piggy", "chain"])
+	sr.charms.assign(["bounty", "piggy", "chain", "dice"])
 	sr.offers.assign(["megaphone"])
 	check("칸이 꽉 차면 못 삼", not sr.can_buy_charm("megaphone"))
 	var c1 := sr.coins
-	check("팔기 = 처음 값 절반", sr.sell_charm(0) == 2 and sr.coins == c1 + 2 and sr.charms.size() == 2)
+	check("팔기 = 처음 값 절반", sr.sell_charm(0) == 2 and sr.coins == c1 + 2 and sr.charms.size() == 3)
 	# 되돌리기 · 이어 가기 (스냅숏)
 	var ur := RunState.new(4)
 	ur.coins = 30
@@ -353,10 +354,65 @@ func _run_state() -> void:
 	var o1 := rr.offers.duplicate()
 	check("다시 뽑기: 2원 → 다음은 3원", rr.reroll() and rr.coins == 8 and rr.reroll_price() == 3 and rr.offers.size() == 3, str(o1) + str(rr.offers))
 	rr.coins = 100
-	check("칸 늘리기 3 → 4", rr.buy_slot() and rr.slots == 4)
+	check("칸 늘리기 4 → 5", rr.buy_slot() and rr.slots == 5)
 	var hr := RunState.new(3)
 	hr.army[d2] = "hero"
 	check("영웅이 있으면 엔진에 아마존도", "amazon" in hr.engine_codes())
+
+## 사기 · 가게 · 새 부적 (11-30)
+func _store() -> void:
+	var rs := RunState.new(4)
+	rs.coins = 100
+	check("부적 칸 4 에서 시작", rs.slots == 4)
+	check("용병: d3 에 폰", Store.buy(rs, "merc") and rs.army.get(Board.name_to_sq("d3"), "") == "p" and rs.mercs == 1)
+	check("용병 둘째는 더 비쌈 · e3", Store.item_price(rs, "merc") > 10 and Store.buy(rs, "merc") and rs.army.has(Board.name_to_sq("e3")))
+	check("용병 셋째는 못 삼", Store.why_not(rs, "merc") == "full")
+	var f := Board.from_fen(rs.start_fen())
+	check("용병이 판에", f.sq[Board.name_to_sq("d3")] == "P")
+	check("주식 값: 기계가 앞서면 비쌈", Store.stock_price(-900.0) > Store.stock_price(0.0) and Store.stock_price(600.0) <= Store.stock_price(0.0))
+	rs.coins = 0
+	check("빚: +30 · 갚을 36", Store.buy(rs, "loan") and rs.coins == 30 and rs.debt == 36)
+	var st := Store.on_start(rs)
+	check("판 시작에 빚 12 갚음", int(st["paid"]) == 12 and rs.debt == 24 and rs.coins == 18)
+	rs.coins = 0
+	var st2 := Store.on_start(rs)
+	check("못 갚으면 20% 늘어남", st2["missed"] and rs.debt == 29)
+	rs.coins = 50
+	check("가게 효과는 다음 판 한 번", Store.buy(rs, "brown") and Store.why_not(rs, "brown") == "have")
+	var st3 := Store.on_start(rs)
+	check("판 시작에 꺼내고 비움", (st3["mods"] as Dictionary).has("brown") and rs.mods.is_empty())
+	var pr := RunState.new(4)
+	var pf := Board.from_fen(pr.start_fen({"pull": 1}))
+	check("퓨즈 빼기: 기계 퀸이 빠짐", pf.sq[Board.name_to_sq("d8")] == "")
+	var hd := RunState.new(5)
+	hd.set_hard(2)
+	var up := Store._best_upgrade(hd)
+	var hf := Board.from_fen(hd.start_fen({"bribe_up": 1}))
+	check("뇌물: 강화 기물이 처음 기물로", up >= 0 and Pieces.tier(hf.sq[up]) == 0, str(up))
+	# 사기 값
+	var cr := RunState.new(1)
+	check("사기 값: 잡음 4 → 8 → 16", Store.cheat_price(cr, "jam", 0) == 4 and Store.cheat_price(cr, "jam", 2) == 16)
+	check("묻기는 싸게: 1 → 2 → 3", Store.cheat_price(cr, "ask", 0) == 1 and Store.cheat_price(cr, "ask", 2) == 3)
+	check("매수 퀸 = 9 × 3", Store.cheat_price(cr, "bribe", 0, 9) == 27)
+	cr.charms.assign(["accomplice"])
+	check("공범: 사기 -1", Store.cheat_price(cr, "jam", 0) == 3)
+	cr.hard = true
+	check("하드 ×1.5", Store.cheat_price(cr, "jam", 0) == 5)
+	# 새 부적
+	var ch := RunState.new(1)
+	ch.charms.assign(["execute", "turncoat"])
+	var c1 := Charms.capture(ch, 3, {"up": true, "turn": true})
+	check("처형 +4 · 배신자 ×3 = 21", int(c1["n"]) == 21, str(c1["n"]))
+	ch.charms.assign(["rage", "short"])
+	check("기계 분노: +3점 → +4", int(Charms.swing(ch, 350.0)["n"]) == 4)
+	check("공매도: -3점 → +5", int(Charms.swing(ch, -400.0)["n"]) == 5)
+	ch.charms.assign(["tower"])
+	ch.coins = 120
+	check("동전 탑: 120원 = ×3", int(Charms.capture(ch, 2, {})["n"]) == 6)
+	ch.charms.assign(["humble"])
+	check("굴욕: 폰이 룩 잡기 ×2", int(Charms.capture(ch, 5, {"look": "p"})["n"]) == 10)
+	ch.charms.assign(["streak"])
+	check("무사고: 12수 = +2", int(Charms.bank_pay(ch, 1, 0, 12)["n"]) == 3)
 
 func _engine() -> void:
 	var e := FishEngine.new()

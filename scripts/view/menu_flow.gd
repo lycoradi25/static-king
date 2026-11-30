@@ -67,6 +67,9 @@ func press(id: String) -> void:
 						g.resign_t = g.state_t
 				"skip": g.powers.end_bonus()
 				"power": g.powers.use_power()
+				_:
+					if id.begins_with("cheat:"):
+						g.cheat.press(id.substr(6))
 		Game.St.RESULT:
 			if g.result_win:
 				Save.set_flag("hard_cleared" if rs.hard else "cleared")
@@ -109,7 +112,9 @@ func back() -> void:
 			if g.shop.back():
 				g.fx.emit("sfx", {"k": "click"})
 		Game.St.PLAY:
-			if g.resign_t >= 0.0:
+			if g.cheat.aim != "":
+				g.cheat.aim = ""
+			elif g.resign_t >= 0.0:
 				g.resign_t = -1.0
 			elif g.selected >= 0 or g.inspect >= 0:
 				g.selected = -1

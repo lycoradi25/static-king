@@ -235,6 +235,7 @@ func _draw_board() -> void:
 		draw_line(c - Vector2(10, 10), c + Vector2(10, 10), Color(0.9, 0.9, 0.9, 0.5), 1.0)
 		draw_line(c - Vector2(10, -10), c + Vector2(10, -10), Color(0.9, 0.9, 0.9, 0.5), 1.0)
 		draw_arc(c, 7.0, 0, TAU, 12, Color(0.9, 0.9, 0.9, 0.5), 1.0)
+	CheatView.marks(self)
 	# 갈 수 있는 칸 (점 = 빈칸, 고리 = 잡기)
 	for m in game.targets:
 		var t := Board.name_to_sq(m.substr(2, 2))
@@ -328,6 +329,9 @@ func _draw_result() -> void:
 	var y := r.position.y + 220
 	if game.lost > 0:
 		txt(Vector2(r.position.x, y), T.s("lost_line") % game.lost, 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		y += 16
+	if game.money.back > 0:
+		txt(Vector2(r.position.x, y), T.s("back_line") % game.money.back, 11, CheatView.C_CHEAT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 16
 	if not game.broken.is_empty():
 		var nm: Array[String] = []

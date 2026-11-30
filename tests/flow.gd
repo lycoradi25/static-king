@@ -55,6 +55,39 @@ func _init() -> void:
 	g.run.charms.assign(["bounty"])
 	g.menu.start_hard(g.run.snapshot())
 	check("하드 이어 가기: 창병 · 돈 · 부적", g.run.hard and g.run.army[12] == "lance" and g.run.coins == 33 and g.run.charms == ["bounty"] and g.run.games == 1)
+	# 사기 (11-30): 무르기 · 잡음 · 얼리기 · 매수 · 예언 · 되감기
+	g.run = RunState.new(8)
+	g.run.games = 3
+	g.run.coins = 100
+	g.start_stage()
+	g.go_state(Game.St.PLAY)
+	g.click_square(Board.name_to_sq("e2"))
+	g.click_square(Board.name_to_sq("e4"))
+	g.state = Game.St.PLAY
+	g.board.white_to_move = true
+	var c0 := g.run.coins
+	g.press("cheat:undo")
+	check("무르기: e2 폰이 돌아옴 · 3원", g.board.sq[Board.name_to_sq("e2")] == "P" and g.run.coins == c0 - 3 and g.moves_used == 0, "%d %d" % [g.run.coins, g.moves_used])
+	g.press("cheat:freeze")
+	check("얼리기: 고르는 중", g.cheat.aim == "freeze")
+	g.click_square(Board.name_to_sq("g8"))
+	check("얼리기: g8 묶임", Board.name_to_sq("g8") in g.board.flags.get("frozen", []))
+	g.press("cheat:bribe")
+	g.click_square(Board.name_to_sq("b8"))
+	check("매수: b8 나이트가 내 편 · 값 3×3", g.board.sq[Board.name_to_sq("b8")] == "N" and g.cheat.uses.get("bribe", 0) == 1)
+	g.press("cheat:jam")
+	check("잡음: 켜짐", g.cheat.jam)
+	check("사기에 쓴 돈 · 관객", g.money.spent == 3 + 3 + 9 + 4 and g.money.viewers == 4, "%d %d" % [g.money.spent, g.money.viewers])
+	g.mods["rewind"] = 1
+	g.cheat.push_hist()
+	g.board = Board.from_fen("k7/8/8/8/8/8/5PPP/r5K1 w - - 0 1")
+	check("되감기: 메이트를 한 번 무름", g._check_end(false) and g.state == Game.St.PLAY and not g.mods.has("rewind"))
+	# 가게 → 상점 평가 · 용병
+	g.run.coins = 50
+	g.go_state(Game.St.SHOP)
+	g.press("tab_store")
+	g.press("ibuy:merc")
+	check("가게: 용병 → 판에 d3 폰", g.shop_tab == "store" and g.board.sq[Board.name_to_sq("d3")] == "P", "%s %s %d" % [g.shop_tab, g.board.sq[Board.name_to_sq("d3")], g.run.mercs])
 	# 이어 하기: 상점을 열면 저장 → 새로 켜면 첫 화면에서 그 상점으로
 	g.run = RunState.new(5)
 	g.run.games = 4

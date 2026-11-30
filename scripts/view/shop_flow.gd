@@ -10,7 +10,7 @@ func _init(game: Game) -> void:
 	g = game
 
 func open() -> void:
-	g.board = Board.from_fen(g.run.start_fen())
+	g.board = Board.from_fen(g.run.start_fen(g.run.mods))
 	g.last_move = ""
 	g.shop_sel = -1
 	g.fuse = {}
@@ -18,7 +18,9 @@ func open() -> void:
 	g.tree_node = ""
 	undo.clear()
 	g.go_state(Game.St.SHOP)
+	g.store_sel = ""
 	g.menu.save_run("shop")
+	g.analyze()
 	g.tut.on_shop()
 
 func click(i: int) -> void:
@@ -37,7 +39,13 @@ func click(i: int) -> void:
 		g.tut.on_shop_select()
 
 func press(id: String) -> void:
+	var rs := g.run
+	var before := [rs.army.duplicate(), rs.enemy.duplicate(), rs.mods.duplicate()]
 	_press(id)
+	# 군대 · 기계 · 가게 효과가 바뀌었으면 판을 다시 놓고 평가 막대를 다시 잼 (11-30 사용자 "기물 업그레이드 하고 바로 올라가는게 보이도록")
+	if g.state == Game.St.SHOP and (rs.army != before[0] or rs.enemy != before[1] or rs.mods != before[2]):
+		g.board = Board.from_fen(rs.start_fen(rs.mods))
+		g.analyze()
 	# 산 것 · 판 것도 바로 저장 (이어 하기). 다시 도전은 start_stage 가 저장
 	if id != "continue" and g.state == Game.St.SHOP:
 		g.menu.save_run("shop")
@@ -102,6 +110,11 @@ func _press(id: String) -> void:
 				undo.append(before5)
 				g.fx.emit("sfx", {"k": "coin"})
 				g.fx.emit("glow", {"amt": 0.5})
+		"tab_charm", "tab_store":
+			g.shop_tab = id.substr(4)
+			g.shop_sel = -1
+			g.tree_root = ""
+			g.tree_node = ""
 		"continue":
 			g.fuse = {}
 			undo.clear()
@@ -124,6 +137,19 @@ func _press(id: String) -> void:
 				if rs.sell_charm(int(id.substr(5))) >= 0:
 					undo.append(before3)
 					g.fx.emit("sfx", {"k": "coin"})
+			elif id.begins_with("isel:"):
+				g.store_sel = id.substr(5)
+			elif id.begins_with("ibuy:"):
+				var it := id.substr(5)
+				g.store_sel = it
+				var before6 := rs.snapshot()
+				if Store.buy(rs, it, g.eval_target):
+					undo.append(before6)
+					g.fx.emit("sfx", {"k": "coin"})
+					g.fx.emit("glow", {"amt": 0.6})
+					if it == "devil_deal" or it == "loan":
+						g.fx.emit("shake", {"amt": 10.0})
+						g.fx.emit("static", {"amt": 0.7})
 			elif id.begins_with("cleft:") or id.begins_with("cright:"):
 				var k := int(id.split(":")[1])
 				rs.move_charm(k, -1 if id.begins_with("cleft:") else 1)
@@ -167,14 +193,15 @@ func do_undo() -> void:
 	g.tree_node = ""
 	if not g.run.army.has(g.shop_sel):
 		g.shop_sel = -1
-	g.board = Board.from_fen(g.run.start_fen())
+	g.board = Board.from_fen(g.run.start_fen(g.run.mods))
+	g.analyze()
 	g.fx.emit("sfx", {"k": "click"})
 	g.fx.emit("static", {"amt": 0.3})
 
 func bought(i: int) -> void:
 	g.tree_root = ""
 	g.tree_node = ""
-	g.board = Board.from_fen(g.run.start_fen())
+	g.board = Board.from_fen(g.run.start_fen(g.run.mods))
 	g.fx.emit("sfx", {"k": "coin"})
 	g.fx.emit("glow", {"amt": 0.6})
 	g.fx.emit("pop", {"sq": i, "text": Pieces.name_of(g.run.army[i], T.lang)})

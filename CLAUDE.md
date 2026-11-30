@@ -20,11 +20,11 @@
 ## 3. 폴더
 | 곳 | 무엇 |
 |---|---|
-| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · `betza.gd` 걸음 글 읽기 (엔진과 같은 뜻) · `pieces.gd` 기물표 · 판마다 엔진 설정 · `run_state.gd` 내 군대 (칸마다) · 돈 · 업그레이드 · 합체 · `tactics.gd` 전술 돈 · `charms.gd` 부적 · `monsters.gd` 괴물 능력 (엔진은 모름) |
+| `scripts/rules/` | 규칙만 (RefCounted): `board.gd` 판 · `betza.gd` 걸음 글 읽기 (엔진과 같은 뜻) · `pieces.gd` 기물표 · 판마다 엔진 설정 · `run_state.gd` 내 군대 (칸마다) · 돈 · 업그레이드 · 합체 · `tactics.gd` 전술 돈 · `charms.gd` 부적 · `store.gd` 사기 · 가게 (주식 · 빚 · 용병) · `monsters.gd` 괴물 능력 (엔진은 모름) |
 | `scripts/engine/engine.gd` | Fairy-Stockfish 연결 (웹 = 브라우저 안 · PC/클라우드 = 따로 돌리는 프로그램) |
-| `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 (판 · 끌기) · `side.gd` 오른쪽 칸 (설명 · 상점) · `charm_view.gd` 상점 부적 · `shop_flow.gd` 상점 흐름 · `money_flow.gd` 판 안 돈 · `menu_flow.gd` 버튼 · 단축키 · 이어 하기 · `tutorial.gd` 3분 안내 · `tree_view.gd` 상점 진화 트리 (위 → 아래) · `save.gd` 엔딩 · 하드 모드 저장 · `game.gd` 흐름 · `powers.gd` 능력 연출 · 한 번 더 두기 · `text.gd` 글 · `sfx.gd` 소리 |
+| `scripts/view/` | 화면: `main.gd` 시작점 · `room.gd` 방 + TV · `screen.gd` TV 속 (판 · 끌기) · `side.gd` 오른쪽 칸 (설명 · 상점) · `charm_view.gd` 상점 부적 · `shop_flow.gd` 상점 흐름 · `money_flow.gd` 판 안 돈 · `menu_flow.gd` 버튼 · 단축키 · 이어 하기 · `cheat_flow.gd` 판 중 사기 · `cheat_view.gd` 사기 버튼 · 가게 칸 · `tutorial.gd` 3분 안내 · `tree_view.gd` 상점 진화 트리 (위 → 아래) · `save.gd` 엔딩 · 하드 모드 저장 · `game.gd` 흐름 · `powers.gd` 능력 연출 · 한 번 더 두기 · `text.gd` 글 · `sfx.gd` 소리 |
 | `shaders/` | `crt.gdshader` 브라운관 · `room.gdshader` 방 |
-| `data/` | `pieces.cfg` 기물 49종 (걸음 · 값 · 설명 · 능력) · `tree.cfg` 진화 트리 · 합체 · 값 · 전술 돈 · 저금 · `charms.cfg` 부적 (메모장으로 고침) |
+| `data/` | `pieces.cfg` 기물 49종 (걸음 · 값 · 설명 · 능력) · `tree.cfg` 진화 트리 · 합체 · 값 · 전술 돈 · 저금 · `charms.cfg` 부적 · `store.cfg` 사기 · 가게 값 (메모장으로 고침) |
 | `engine/` | Fairy-Stockfish 웹판 (GPLv3, npm `fairy-stockfish-nnue.wasm` 1.1.12) |
 | `tests/` · `tools/` | 시험 · 화면 찍기 · 웹 만들기 |
 
@@ -33,7 +33,7 @@
 - 엔진 글자는 판마다 내 군대 걸음에만 붙임 (`Pieces.build_engine`). 칸에는 기물 이름 (낱말, 백 = 대문자) · FEN 은 "(LANCE)" 괄호.
 - 킹은 잡지 않는다: 이기는 건 메이트로만.
 - 매 판 처음 배치 16 대 16. 질 때마다 상점에서 내 기물 (칸) 하나씩 영구 업그레이드, 값은 살 때마다 오름.
-- 돈: 잡아서 벌고 (주 수입), 버텨서 지킨다 (저금). 부적 = 무엇을 키울지 고르는 빌드.
+- 돈: 잡아서 벌고 (주 수입), 버텨서 지킨다 (저금), 져도 일부는 돌아온다 (주식 · 공매도 · 관객). 부적 = 빌드, 사기 · 가게 = 판 밖의 힘 (`docs/사기_돈_설계.md`).
 - 규칙은 결정적: 난수는 시드 받은 RNG 하나.
 - GDScript 타입을 적는다. 파일이 300줄을 넘으면 나눌 자리를 찾는다.
 - 이름 주의: `Engine` · `_set` · `_ready` 같은 고도 안 이름을 쓰지 않는다 (11-29 실수).
@@ -41,7 +41,7 @@
 ## 5. 시험과 확인
 - 규칙 · 엔진: `tools/test.sh` (엔진 시험은 node 가 있을 때 · 화면 흐름 `tests/flow.gd` · 괴물 군대로 오래 두기 `tests/soak.gd`)
 - 돈 재기: `godot --headless --path . -s res://tests/econ.gd -- --white=fish|greedy --games=6 --log=out/a.json` → 부적 시뮬레이션 `tests/charm_sim.gd -- --logs=out/a.json --builds` (결과 = `docs/부적_시뮬레이션.md`)
-- 화면: `tools/shot.sh out/a.png --scene=play|shop|result|intro|boot --army=g1:forkrider --moves=e2e4 --select=g1 --fuse=fuse_nuke@e2:d2 --drag=g1:f3 --node=nuke --hard=4 --unlock --charms=bounty,frame --offers --tut --earned=14 --mouse=x,y --resume=7 --lang=0` (scene 에 end 도) → 그림을 직접 열어 본다
+- 화면: `tools/shot.sh out/a.png --scene=play|shop|result|intro|boot --army=g1:forkrider --moves=e2e4 --select=g1 --fuse=fuse_nuke@e2:d2 --drag=g1:f3 --node=nuke --hard=4 --unlock --charms=bounty,frame --offers --tut --earned=14 --mouse=x,y --resume=7 --games=3 --tab=store --isel=stock --aim=freeze --hint=g1f3 --stock=2 --slots=8 --lang=0` (scene 에 end 도) → 그림을 직접 열어 본다
 - Claude 페이지판: `tools/build_page.sh` (한 스레드 엔진 · 파일 나눔)
 - 웹판: `tools/build_web.sh` → `build/web/` → `python tools/serve_web.py build/web 8000` (엔진에 COOP/COEP 머리말이 필요)
 - 고도 = 4.7.2 stable · 렌더러 = Compatibility (웹 때문에)

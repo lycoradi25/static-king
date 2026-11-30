@@ -24,6 +24,11 @@ var offers: Array[String] = []     # 이번 상점에 나온 부적
 var stacks := {}                   # 쌓이는 부적의 수 (패배의 기억 · 희생의 제단)
 var slots := 3                     # 부적 칸 (사서 늘림)
 var rerolls := 0                   # 이번 상점에서 다시 뽑은 횟수 (값이 오름)
+var mods := {}                     # 가게에서 산 것 (다음 판에 한 번): 전압 · 선수 두 번 · 되감기 · 보험 · 판돈 · 퓨즈 · 뇌물 (data/store.cfg)
+var stock := 0                     # 기계 주식 수
+var debt := 0                      # 빚 (판마다 갚음)
+var debt_miss := 0                 # 못 갚은 판 수 (쌓이면 기계가 강화)
+var mercs := 0                     # 용병 수 (3번째 줄 폰)
 var rng := RandomNumberGenerator.new()
 var _tree := ConfigFile.new()
 
@@ -43,16 +48,17 @@ func _init(seed_value: int = 1) -> void:
 func cfg(key: String, def: Variant = 0) -> Variant:
 	return _tree.get_value("run", key, def)
 
-## 이번 판 시작: 흑 = 처음 배치, 백 = 킹 + 내 군대 (희생한 칸은 빔)
-func start_fen() -> String:
+## 이번 판 시작: 흑 = 처음 배치, 백 = 킹 + 내 군대 (희생한 칸은 빔). mods = 이번 판 가게 효과 (뇌물 · 퓨즈 빼기)
+func start_fen(m: Dictionary = {}) -> String:
 	var b := Board.from_fen(START)
 	for i in 64:
-		if b.sq[i] != "" and Board.is_white(b.sq[i]) and b.sq[i] != "K":
+		if b.sq[i] != "" and b.sq[i] != "K" and b.sq[i] != "k":
 			b.sq[i] = ""
 	for i in army:
 		b.sq[i] = str(army[i]).to_upper()
-	for i in enemy:
-		b.sq[i] = str(enemy[i])
+	var en := Store.enemy_today(self, m)
+	for i in en:
+		b.sq[i] = str(en[i])
 	b._fix_castle()
 	return b.to_fen()
 
@@ -324,7 +330,7 @@ func slot_price() -> int:
 	return int(round(float(cfg("slot_price", 12)) * pow(float(cfg("price_growth", 1.3)), slots - int(cfg("charm_slots", 3)))))
 
 func can_buy_slot() -> bool:
-	return slots < int(cfg("charm_slots_max", 5)) and coins >= slot_price()
+	return slots < int(cfg("charm_slots_max", 8)) and coins >= slot_price()
 
 func buy_slot() -> bool:
 	if not can_buy_slot():
@@ -393,7 +399,8 @@ func move_charm(idx: int, d: int) -> void:
 func snapshot() -> Dictionary:
 	return {"coins": coins, "army": army.duplicate(), "bought": bought, "charms": charms.duplicate(), "offers": offers.duplicate(),
 		"games": games, "hard": hard, "enemy": enemy.duplicate(), "enemy_next": enemy_next.duplicate(), "rng": rng.state,
-		"stacks": stacks.duplicate(), "slots": slots, "rerolls": rerolls, "enemy_last": enemy_last.duplicate()}
+		"stacks": stacks.duplicate(), "slots": slots, "rerolls": rerolls, "enemy_last": enemy_last.duplicate(),
+		"mods": mods.duplicate(), "stock": stock, "debt": debt, "debt_miss": debt_miss, "mercs": mercs}
 
 func restore(d: Dictionary) -> void:
 	coins = int(d.get("coins", coins))
@@ -418,6 +425,11 @@ func restore(d: Dictionary) -> void:
 	slots = int(d.get("slots", slots))
 	rerolls = int(d.get("rerolls", rerolls))
 	enemy_last = (d.get("enemy_last", enemy_last) as Array).duplicate()
+	mods = (d.get("mods", mods) as Dictionary).duplicate()
+	stock = int(d.get("stock", stock))
+	debt = int(d.get("debt", debt))
+	debt_miss = int(d.get("debt_miss", debt_miss))
+	mercs = int(d.get("mercs", mercs))
 
 ## 이번 판에 나올 수 있는 백 기물 이름 (엔진 설정용): 군대 + 판 중에 바뀌는 것 (영웅 → 아마존)
 func engine_codes() -> Array:

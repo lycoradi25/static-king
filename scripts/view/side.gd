@@ -27,11 +27,23 @@ static func play(s: TvScreen) -> void:
 	var tb := g.to_bank()
 	s.txt(Vector2(X, y), T.s("bank_line") % [g.banked, tb], 11, TvScreen.C_ACCENT if tb <= 3 and g.earned > g.banked else TvScreen.C_DIM)
 	y += 14
+	# 주식 · 관객 (있을 때만): 평가 막대가 곧 주식 값
+	var extra: Array[String] = []
+	if g.run.stock > 0:
+		extra.append(T.s("stock_now") % [g.run.stock, Store.stock_price(g.eval_target)])
+	if Charms.audience_pay(g.run) > 0:
+		extra.append("%s %d" % [T.s("fans"), g.money.viewers])
+	if not extra.is_empty():
+		s.txt(Vector2(X, y), "  ·  ".join(extra), 11, CheatView.C_CHEAT)
+		y += 14
+	var room := (CheatView.BAR_Y - 32.0 if g.cheat.open() else 360.0) - y
 	if g.inspect >= 0 and g.board.sq[g.inspect] != "":
-		info(s, Vector2(X, y), g.board.sq[g.inspect], g.board.meta.get(g.inspect, {}), 270.0)
+		info(s, Vector2(X, y), g.board.sq[g.inspect], g.board.meta.get(g.inspect, {}), room)
 	else:
-		var h := s.para(Vector2(X, y + 14), T.s("pays") % [Charms.bank_every(g.run), Charms.loss_pct(g.run)], 11, TvScreen.C_DIM, WD)
-		s.para(Vector2(X, y + 30 + h), T.s("inspect_hint"), 11, TvScreen.C_DIM, WD)
+		var h := s.para(Vector2(X, y + 14), T.s("pays") % [Charms.bank_every(g.run), Charms.loss_pct(g.run)], 11, TvScreen.C_DIM, WD, int(room / 14.0) - 2)
+		if h + 44 < room:
+			s.para(Vector2(X, y + 30 + h), T.s("inspect_hint"), 11, TvScreen.C_DIM, WD)
+	CheatView.bar(s)
 	if g.state == Game.St.PLAY:
 		if not g.bonus.is_empty():
 			s.button(Rect2(X, 374, 90, 22), T.s("skip_bonus"), "skip")
@@ -121,12 +133,20 @@ static func shop(s: TvScreen) -> void:
 	s.txt(Vector2(X, y), T.s("shop"), 22, TvScreen.C_ACCENT)
 	var sel := g.shop_sel
 	if sel < 0 or not rs.army.has(sel):
-		var h := s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
-		CharmView.shop(s, y + 22 + h)
+		# 부적 · 가게 칸 (11-30)
+		s.button(Rect2(X + 84, y - 16, 48, 18), T.s("tab_charm"), "tab_charm", g.shop_tab != "charm", 10)
+		s.button(Rect2(X + 136, y - 16, 48, 18), T.s("tab_store"), "tab_store", g.shop_tab != "store", 10)
+		if g.shop_tab == "store":
+			CheatView.store(s, y + 4)
+		else:
+			var h := 0.0
+			if rs.games <= 3:
+				h = s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
+			CharmView.shop(s, y + 22 + h if h > 0.0 else y + 4)
+			_enemy_note(s)
 	else:
 		TreeView.draw(s)
 		_node_side(s, y + 12)
-	_enemy_note(s)
 	s.button(Rect2(X, 414, 150, 22), T.s("try_again") + " ▶", "continue")
 	if not g.shop.undo.is_empty():
 		s.button(Rect2(X + 154, 414, 30, 22), T.s("undo"), "undo")

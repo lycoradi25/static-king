@@ -47,6 +47,14 @@ var shop: ShopFlow
 var tut: Tutorial
 var money: MoneyFlow         # 판 안의 돈 (money_flow.gd)
 var menu: MenuFlow           # 버튼 · 단축키 · 이어 하기 (menu_flow.gd)
+var cheat: CheatFlow         # 판 중 사기 (cheat_flow.gd)
+var machine: MachineFlow     # 엔진 일 · 기계 수 (machine_flow.gd)
+var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
+var shop_tab := "charm"      # 상점 오른쪽 칸: charm 부적 · store 가게
+var store_sel := ""          # 가게에서 누른 것 (설명)
+var job := ""                # 엔진이 지금 하는 일: move 기계 수 · eval 평가 · hint 묻기
+var machine_ms := 900        # 기계가 한 수에 생각하는 시간 (시험은 줄임)
+var job_next: Array = []     # 엔진이 바쁠 때 기다리는 일 하나 [job, fen, moves, ms, variant]
 var has_carry := false       # 하드 모드로 이어 갈 군대가 저장돼 있나
 var ev_log: Array = []       # 돈 사건 기록 (시뮬레이션용, tests/econ.gd 가 켬)
 var logging := false
@@ -59,10 +67,12 @@ func _ready() -> void:
 	tut = Tutorial.new(self)
 	money = MoneyFlow.new(self)
 	menu = MenuFlow.new(self)
+	cheat = CheatFlow.new(self)
+	machine = MachineFlow.new(self)
 	has_carry = not Save.get_carry().is_empty()
 	engine = FishEngine.new()
 	add_child(engine)
-	engine.best_move.connect(_on_engine_move)
+	engine.best_move.connect(machine.on_engine_move)
 	engine.start()
 	board = Board.from_fen(run.start_fen())
 	say("boot")
@@ -86,7 +96,11 @@ func _process(dt: float) -> void:
 				go_state(St.PLAY)
 				powers.show(Monsters.on_start(board), 1)
 		St.THINK:
-			if not engine.available() and state_t > 0.5 and not engine.busy():
+			if cheat.jam and state_t > 0.7:
+				# 잡음: TV 를 쳐서 기계가 아무 수나 둠
+				cheat.jam = false
+				_random_move(true)
+			elif not engine.available() and state_t > 0.5 and not engine.busy():
 				_random_move()
 	if engine_note == "" and OS.has_feature("web") and state_t > 6.0 and not engine.available():
 		var err: Variant = JavaScriptBridge.eval("SK.err", true)
@@ -100,9 +114,13 @@ func go_state(s: St) -> void:
 # ---------- 단계 ----------
 func start_stage() -> void:
 	menu.save_run("play")
-	board = Board.from_fen(run.start_fen())
-	var v := Pieces.build_engine(run.engine_codes())
-	engine.set_variant(v[0], v[1])
+	# 가게에서 산 것을 꺼냄 + 빚 갚기
+	var st0 := Store.on_start(run)
+	mods = st0["mods"]
+	run.stacks.erase("hot")
+	board = Board.from_fen(run.start_fen(mods))
+	cheat.reset()
+	money.reset()
 	selected = -1
 	inspect = -1
 	targets.clear()
@@ -117,15 +135,28 @@ func start_stage() -> void:
 	broken.clear()
 	resign_t = -1.0
 	bonus = {}
+	if mods.has("double"):
+		bonus = {"sq": -1, "left": 2, "caps": false}
 	seen.clear()
 	tactics_seen.clear()
-	eval_target = 0.0
 	eval_mate = 0
 	say("start")
 	money.on_start()
+	machine.start_notes(st0)
+	analyze()
 	fx.emit("static", {"amt": 0.9})
 	fx.emit("sfx", {"k": "static"})
 	go_state(St.INTRO)
+
+# ---------- 엔진 일 (machine_flow.gd) ----------
+func ask(j: String, fen: String, moves: Array = [], ms: int = 900, variant: bool = false) -> void:
+	machine.ask(j, fen, moves, ms, variant)
+
+func analyze() -> void:
+	machine.analyze()
+
+func _random_move(pure: bool = false) -> void:
+	machine.random_move(pure)
 
 # ---------- 내 수 ----------
 func click_square(i: int) -> void:
@@ -133,6 +164,9 @@ func click_square(i: int) -> void:
 		shop.click(i)
 		return
 	if state != St.PLAY:
+		return
+	if cheat.aim != "":
+		cheat.aim_click(i)
 		return
 	var p := board.sq[i]
 	if selected >= 0:
@@ -157,6 +191,9 @@ func _do_move(m: String, mine: bool) -> void:
 	var cap := board.captured_by(m)
 	var before := board.copy()
 	var mover := board.sq[from].to_lower()
+	if mine:
+		cheat.push_hist()
+	cheat.hint = ""
 	inspect = -1
 	anim = {"from": from, "to": to, "p": board.sq[from], "t": 0.0}
 	board._apply(m)
@@ -172,6 +209,7 @@ func _do_move(m: String, mine: bool) -> void:
 		fx.emit("sfx", {"k": "check"})
 		fx.emit("flash", {})
 	if not mine:
+		cheat.on_machine_move(from, to)
 		if cap != "":
 			money.lost_piece(to, cap)
 		powers.show(Monsters.after_black(before, board, m), 1)
@@ -181,6 +219,7 @@ func _do_move(m: String, mine: bool) -> void:
 	var again := not bonus.is_empty()
 	moves_used += 1
 	tut.on_move()
+	money.check_wager()
 	if cap != "":
 		money.capture(to, cap, mover, mult, again)
 		if rng.randf() < 0.5:
@@ -207,6 +246,8 @@ func _check_end(mine: bool) -> bool:
 		_finish(true, "king_taken")
 		return true
 	if board.is_mate():
+		if not mine and cheat.try_rewind():
+			return true
 		_finish(mine, "mated")
 		return true
 	if board.is_stalemate():
@@ -238,37 +279,10 @@ func _after_move(mine: bool) -> void:
 		return
 	if mine:
 		go_state(St.THINK)
-		engine.think(board.to_engine_fen(), Monsters.black_moves(board))
+		if not cheat.jam:
+			ask("move", board.to_engine_fen(), Monsters.black_moves(board), machine.move_ms())
 	else:
 		go_state(St.PLAY)
-
-func _on_engine_move(m: String, cp: int, mate: int) -> void:
-	if state != St.THINK:
-		return
-	eval_mate = mate
-	eval_target = clampf(cp, -1500, 1500) if mate == 0 else (1500.0 if mate > 0 else -1500.0)
-	if mate < 0 or cp < -300:
-		if rng.randf() < 0.35:
-			say("winning")
-	elif mate > 0 or cp > 300:
-		if rng.randf() < 0.35:
-			say("losing")
-	var allowed := Monsters.black_moves(board)
-	if not allowed.is_empty() and not m in allowed:
-		_random_move()
-	elif m in board.legal_moves() or m in board._pseudo():
-		_do_move(m, false)
-	else:
-		_random_move()
-
-func _random_move() -> void:
-	var ms := Monsters.black_moves(board)
-	if ms.is_empty():
-		ms = board.legal_moves()
-	if ms.is_empty():
-		return
-	var caps := ms.filter(func(x: String) -> bool: return board.captured_by(x) != "")
-	_do_move(caps[0] if not caps.is_empty() else ms[rng.randi_range(0, ms.size() - 1)], false)
 
 func _finish(white_won: bool, reason: String) -> void:
 	result_win = white_won
@@ -276,6 +290,7 @@ func _finish(white_won: bool, reason: String) -> void:
 	bonus = {}
 	if not white_won:
 		money.on_loss()
+	money.on_end()
 	tut.on_result(white_won)
 	broken = Charms.on_end(run, white_won)
 	if logging:

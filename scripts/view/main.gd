@@ -168,6 +168,13 @@ func _shot_flow() -> void:
 		if _args.has("offers"):
 			game.run.games = maxi(game.run.games, 3)
 			game.run.roll_offers()
+		# --games=3 (사기 버튼은 2판부터) · --slots=8 · --stock=2 · --debt=24
+		if _args.has("games"):
+			game.run.games = int(_args["games"])
+		if _args.has("slots"):
+			game.run.slots = int(_args["slots"])
+		game.run.stock = int(_args.get("stock", 0))
+		game.run.debt = int(_args.get("debt", 0))
 		game.run.coins = int(_args.get("coins", 23))
 		game.start_stage()
 		game.state = Game.St.PLAY
@@ -180,6 +187,14 @@ func _shot_flow() -> void:
 				await get_tree().create_timer(0.05).timeout
 		if scene == "shop":
 			game._open_shop()
+			# --tab=store (가게 칸) · --isel=stock (가게에서 누른 것)
+			game.shop_tab = str(_args.get("tab", "charm"))
+			game.store_sel = str(_args.get("isel", ""))
+		# --aim=freeze (적 기물 고르는 중) · --hint=g1f3 (묻기 답)
+		if _args.has("aim"):
+			game.cheat.aim = str(_args["aim"])
+		if _args.has("hint"):
+			game.cheat.hint = str(_args["hint"])
 		if _args.has("select"):
 			game.click_square(Board.name_to_sq(_args["select"]))
 		if _args.has("node"):
