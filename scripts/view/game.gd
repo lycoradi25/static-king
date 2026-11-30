@@ -5,7 +5,7 @@ extends Node
 
 signal fx(kind: String, data: Dictionary)   # shake · static · pop · sfx … (화면이 받음)
 
-enum St { BOOT, INTRO, PLAY, THINK, RESULT, SHOP, END }
+enum St { BOOT, INTRO, PLAY, THINK, RESULT, SHOP, END, GAMBLE }
 
 var run: RunState
 var board: Board
@@ -29,12 +29,8 @@ var shop_sel := -1           # 상점에서 고른 내 기물 칸
 var fuse := {}               # 합체 고르는 중: {"id", "core", "picks": [칸]}
 var tree_root := ""          # 상점 진화 트리의 맨 위 ("" = 고른 칸의 기물)
 var tree_node := ""          # 트리에서 누른 기물 ("" = 맨 위)
-var earned := 0              # 이번 판에 번 돈
-var banked := 0              # 이번 판에 저금한 돈 (지면 안 잃음)
-var banks := 0               # 이번 판 저금 횟수
+var earned := 0              # 이번 판에 번 돈 (대국 내기)
 var caps_n := 0              # 이번 판 잡은 수 (눈덩이)
-var lost := 0                # 이번 판 지고 잃은 돈
-var comfort := 0             # 첫 판 위로금
 var resign_t := -1.0         # 기권 한 번 누른 때 (3초 안에 또 누르면 기권)
 var broken: Array[String] = []   # 이번 판 끝에 사라진 부적 (시한폭탄)
 var tactics_seen := {}       # 이번 판에 이미 돈 준 전술
@@ -49,11 +45,10 @@ var money: MoneyFlow         # 판 안의 돈 (money_flow.gd)
 var menu: MenuFlow           # 버튼 · 단축키 · 이어 하기 (menu_flow.gd)
 var cheat: CheatFlow         # 판 중 사기 (cheat_flow.gd)
 var machine: MachineFlow     # 엔진 일 · 기계 수 (machine_flow.gd)
-var mission: MissionFlow     # 돈 기계 아래 미션 릴 (mission_flow.gd)
+var mission: MissionFlow     # 대국 내기 (mission_flow.gd)
+var gamble: GambleFlow       # CH 1 도박 = 체스판 룰렛 (gamble_flow.gd, 13차)
 var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
 var shop_tab := "charm"      # (예전 상점 칸, 시험 호환)
-var view := "tv"             # 보는 곳: tv · money (오른쪽 돈 기계)
-var money_tab := "slot"      # 돈 기계 화면: mission 미션 · slot 부적 · store 가게
 var eval_hist: Array = []    # 이번 판 평가 흐름 (주식 시세판)
 var store_sel := ""          # 가게에서 누른 것 (설명)
 var job := ""                # 엔진이 지금 하는 일: move 기계 수 · eval 평가 · hint 묻기
@@ -74,6 +69,7 @@ func _ready() -> void:
 	cheat = CheatFlow.new(self)
 	machine = MachineFlow.new(self)
 	mission = MissionFlow.new(self)
+	gamble = GambleFlow.new(self)
 	has_carry = not Save.get_carry().is_empty()
 	engine = FishEngine.new()
 	add_child(engine)
@@ -96,6 +92,8 @@ func _process(dt: float) -> void:
 		if anim["t"] >= 1.0:
 			anim = {}
 	match state:
+		St.GAMBLE:
+			gamble.tick(dt)
 		St.INTRO:
 			if state_t > (3.2 if not run.enemy_last.is_empty() else 1.6):
 				go_state(St.PLAY)
@@ -126,8 +124,6 @@ func start_stage() -> void:
 	board = Board.from_fen(run.start_fen(mods))
 	cheat.reset()
 	money.reset()
-	view = "tv"
-	money_tab = "mission"
 	eval_hist.clear()
 	selected = -1
 	inspect = -1
@@ -135,11 +131,7 @@ func start_stage() -> void:
 	last_move = ""
 	moves_used = 0
 	earned = 0
-	banked = 0
-	banks = 0
 	caps_n = 0
-	lost = 0
-	comfort = 0
 	broken.clear()
 	resign_t = -1.0
 	bonus = {}
@@ -150,11 +142,11 @@ func start_stage() -> void:
 	eval_mate = 0
 	mission.reset()
 	say("start")
-	money.on_start()
 	machine.start_notes(st0)
 	analyze()
 	fx.emit("static", {"amt": 0.9})
 	fx.emit("sfx", {"k": "static"})
+	fx.emit("channel", {"ch": 3})
 	go_state(St.INTRO)
 
 # ---------- 엔진 일 (machine_flow.gd) ----------
@@ -171,6 +163,9 @@ func _random_move(pure: bool = false) -> void:
 func click_square(i: int) -> void:
 	if state == St.SHOP:
 		shop.click(i)
+		return
+	if state == St.GAMBLE:
+		gamble.click(i)
 		return
 	if state != St.PLAY:
 		return
@@ -228,20 +223,17 @@ func _do_move(m: String, mine: bool) -> void:
 		_after_move(false)
 		return
 	var mult := 2 if mover == "seer" else 1
-	var again := not bonus.is_empty()
 	moves_used += 1
 	tut.on_move()
-	money.check_wager()
 	mission.on_my_move(mover)
 	if cap != "":
-		money.capture(to, cap, mover, mult, again)
+		money.capture(to, cap, mover)
 		mission.on_capture(to, cap, mover)
 		if rng.randf() < 0.5:
 			say("capture")
 	var evs := Monsters.after_white(before, board, m)
 	powers.show(evs, mult)
-	money.tactics(before, m, mover, mult)
-	money.bank()
+	money.tactics(before, m)
 	powers.update_bonus(evs, to)
 	if not bonus.is_empty():
 		board.white_to_move = true
@@ -306,11 +298,9 @@ func _finish(white_won: bool, reason: String) -> void:
 	mission.on_end(white_won, reason)
 	if not white_won:
 		money.on_loss()
-	money.on_end()
 	tut.on_result(white_won)
-	broken = Charms.on_end(run, white_won)
 	if logging:
-		ev_log.append({"k": "end", "moves": moves_used, "win": white_won, "earned": earned, "banked": banked, "reason": reason})
+		ev_log.append({"k": "end", "moves": moves_used, "win": white_won, "earned": earned, "reason": reason})
 	go_state(St.RESULT)
 	if white_won:
 		fx.emit("sfx", {"k": "win"})
@@ -334,9 +324,6 @@ func key_next() -> void:
 
 func hard_unlocked() -> bool:
 	return menu.hard_unlocked()
-
-func to_bank() -> int:
-	return money.to_bank()
 
 # ---------- 상점 (shop_flow.gd) ----------
 func _open_shop() -> void:

@@ -236,42 +236,87 @@ func _run_state() -> void:
 	check("보통 모드: 기계 그대로", RunState.new(4).start_fen() == RunState.START)
 	check("기물까지 가는 길", RunState.new(1).path_to("guard") == ["p", "bero", "guard"], str(RunState.new(1).path_to("guard")))
 
-	# 부적 (11-30): 잡기 돈 · 전술 · 저금 · 손해 · 값 깎기 · 금 테
-	var cr := RunState.new(3)
-	check("부적 없음: 잡기 = 기물 값", Charms.capture(cr, 5, {})["n"] == 5)
-	cr.charms.assign(["bounty", "biggame"])
-	var cc := Charms.capture(cr, 5, {})
-	check("현상금 +1 뒤 큰 사냥 ×2 (5점 이상)", cc["n"] == 12 and cc["hits"] == [0, 1], str(cc))
-	check("큰 사냥: 3점은 그대로 (+1 만)", Charms.capture(cr, 3, {})["n"] == 4)
-	cr.charms.assign(["frame", "bounty"])
-	check("금 테: 오른쪽 부적 숫자 ×2", Charms.capture(cr, 1, {})["n"] == 3)
-	cr.charms.assign(["bounty", "frame"])
-	check("금 테: 왼쪽 부적은 안 키움", Charms.capture(cr, 1, {})["n"] == 2)
-	cr.charms.assign(["twofork", "megaphone"])
-	check("쌍갈래 포크 ×3 · 확성기 체크 +3", Charms.tactic(cr, "fork", 3)["n"] == 9 and Charms.tactic(cr, "check", 1)["n"] == 4)
-	cr.charms.assign(["hourglass", "piggy", "insurance"])
-	check("모래시계: 저금 10 → 8수", Charms.bank_every(cr) == 8)
-	check("저금통: k번째 저금 = k + 2", Charms.bank_pay(cr, 3)["n"] == 5)
-	check("보험: 잃는 몫 0%", Charms.loss_pct(cr) == 0 and Charms.loss_pct(RunState.new(1)) == 50)
-	var pr := RunState.new(3)
-	var p0 := pr.price("p_lance")
-	pr.charms.assign(["coupon"])
-	check("할인 쿠폰 -20%", pr.price("p_lance") == int(round(p0 * 0.8)), "%d → %d" % [p0, pr.price("p_lance")])
+	# 체스판 룰렛 (13차)
+	var rl := RunState.new(3)
+	var rb := Roulette.board_of(rl)
+	var blk := 0
+	for i in 64:
+		if rb.sq[i] != "" and not Board.is_white(rb.sq[i]):
+			blk += 1
+	check("룰렛 판: 내 기물만", blk == 0 and rb.sq[Board.name_to_sq("e1")] == "K")
+	var ra := RunState.new(11)
+	var rc := RunState.new(11)
+	var ba := Roulette.drop(ra, rb, {})
+	var bc := Roulette.drop(rc, rb, {})
+	check("룰렛: 같은 시드 = 같은 공", ba["path"] == bc["path"] and ba["end"] == bc["end"])
+	var ends_ok := true
+	var stops := {}
+	for t in 300:
+		var bl := Roulette.drop(rl, rb, {})
+		if int(bl["end"]) < 0 or int(bl["end"]) > 63:
+			ends_ok = false
+		for e in bl["ev"]:
+			stops[str(e[1])] = true
+	check("룰렛: 300 공 모두 판 안에 멈춤 (함정 없음)", ends_ok)
+	check("룰렛: 폰 돈 · 킹 · 퀸 · 룩을 만남", stops.has("coin") and stops.has("king") and stops.has("queen") and stops.has("roll"), str(stops.keys()))
+	# 함정: 한 줄을 다 막으면 공이 먹힘 · 해독제는 한 번 막음
+	var tr: Array = []
+	for fi in 8:
+		tr.append(fi + 7 * 8)
+	var te := Board.from_fen("8/8/8/8/8/8/8/4K3 w - - 0 1")
+	var eaten := 0
+	for t in 50:
+		if int(Roulette.drop(rl, te, {}, tr)["end"]) == -1:
+			eaten += 1
+	check("함정: 8줄을 다 막으면 공이 다 먹힘", eaten == 50, str(eaten))
+	rl.charms.assign(["antidote"])
+	var used := {}
+	var ad := Roulette.drop(rl, te, used, tr)
+	check("해독제: 판마다 첫 함정은 지나감", used.has("antidote") and int(ad["end"]) != -1, str(ad))
+	rl.charms.assign([])
+	# 함정 수: 판이 갈수록 · 기계 강화 · 저주
+	var tc := RunState.new(1)
+	check("함정: 첫날 0", Roulette.trap_count(tc) == 0)
+	tc.games = 7
+	check("함정: 7판째 2", Roulette.trap_count(tc) == 2, str(Roulette.trap_count(tc)))
+	tc.set_hard(2)
+	check("함정: 기계 강화 2개 → +2", Roulette.trap_count(tc) == 4, str(Roulette.trap_count(tc)))
+	tc.charms.assign(["cursed_dice"])
+	check("저주받은 주사위: 공 +2 · 함정 +2", Roulette.balls(tc) == 5 and Roulette.trap_count(tc) == 6)
+	var tps := Roulette.place_traps(tc, rb, 6)
+	var tp_ok := tps.size() == 6
+	for i in tps:
+		if rb.sq[i] != "" or i / 8 > 6:
+			tp_ok = false
+	check("함정 자리: 빈 칸 · 7줄 아래", tp_ok, str(tps))
+	# 내기 · 배당
+	check("내기 판단", Roulette.matches("dark", 0, 0) and Roulette.matches("light", 0, 1) and Roulette.matches("file", Board.name_to_sq("e2"), Board.name_to_sq("e7")) and Roulette.matches("corner", 0, 63) and not Roulette.matches("far", 0, 10))
+	var q2 := {"path": [], "end": 0, "mul": 2, "coins": 0, "ev": []}
+	var q1 := {"path": [], "end": 2, "mul": 1, "coins": 0, "ev": []}
+	var nn := {"path": [], "end": 1, "mul": 1, "coins": 0, "ev": []}
+	check("넓은 내기: 과반이면 판돈 × 2 × 퀸", int(Roulette.settle(rl, "dark", -1, 3, [q2, q1, nn])["win"]) == 12)
+	check("넓은 내기: 과반 못 넘으면 0", int(Roulette.settle(rl, "dark", -1, 3, [q2, nn, nn])["win"]) == 0)
+	check("좁은 내기: 공마다 (a열 = 3 × 퀸 2 + 3)", int(Roulette.settle(rl, "file", 0, 1, [q2, q1, nn])["win"]) == 6 + 0 and int(Roulette.settle(rl, "square", 0, 1, [q2, q1, nn])["win"]) == 12)
+	rl.charms.assign(["frame", "bullseye"])
+	check("금 테 + 과녁: 칸 배당 12 + 12", Roulette.pay_of(rl, "square") == 24)
+	rl.charms.assign([])
+	check("오늘 목표: 첫날 15 · 갈수록 큼", Roulette.target(RunState.new(1)) == 15 and Roulette.target(tc) > 15)
 	# 상점에 부적: 첫 상점엔 없고 두 번째부터 3개, 사면 값 오름 · 칸 3개 · 팔기
 	var sr := RunState.new(9)
 	sr.lose()
-	check("첫 상점엔 부적 없음", sr.offers.is_empty())
+	check("첫 상점부터 부적 3개 (13차)", sr.offers.size() == 3)
 	sr.lose()
-	check("두 번째 상점부터 부적 3개 (하드 전용 빼고)", sr.offers.size() == 3 and not "remote" in sr.offers, str(sr.offers))
+	check("상점마다 부적 3개 (하드 전용 빼고)", sr.offers.size() == 3 and not "remote" in sr.offers, str(sr.offers))
 	sr.coins = 500
 	var b0 := sr.bought
 	var first: String = sr.offers[0]
 	check("부적 사기", sr.buy_charm(first) and sr.charms == [first] and sr.bought == b0 + 1)
-	sr.charms.assign(["bounty", "piggy", "chain", "dice"])
-	sr.offers.assign(["megaphone"])
-	check("칸이 꽉 차면 못 삼", not sr.can_buy_charm("megaphone"))
+	sr.charms.assign(["streak", "piggy", "slide", "sniper"])
+	sr.offers.assign(["bullseye"])
+	check("칸이 꽉 차면 못 삼", not sr.can_buy_charm("bullseye"))
 	var c1 := sr.coins
-	check("팔기 = 처음 값 절반", sr.sell_charm(0) == 2 and sr.coins == c1 + 2 and sr.charms.size() == 3)
+	var half := int(Charms.val("streak", "price", 5)) / 2
+	check("팔기 = 처음 값 절반", sr.sell_charm(0) == half and sr.coins == c1 + half and sr.charms.size() == 3)
 	# 되돌리기 · 이어 가기 (스냅숏)
 	var ur := RunState.new(4)
 	ur.coins = 30
@@ -311,42 +356,6 @@ func _run_state() -> void:
 		if hkb.attacked(hkb.king_sq(true), false):
 			bad_e += 1
 	check("하드: 기계 강화가 처음부터 내 킹을 노리지 않음 (40판)", bad_e == 0, str(hk.enemy))
-	# 새 부적 (11-30 둘째): 모양 · 눈덩이 · 모임 · 무지개 · 쌓임 · 행운 · 저주 · 한 번 · 악마
-	var nr := RunState.new(3)
-	nr.charms.assign(["cavalry", "siege"])
-	check("기병대: 나이트 모양 +4 · 공성은 룩만", Charms.capture(nr, 1, {"look": "n"})["n"] == 5 and Charms.capture(nr, 1, {"look": "r"})["n"] == 5 and Charms.capture(nr, 1, {"look": "b"})["n"] == 1)
-	nr.charms.assign(["snowball"])
-	check("눈덩이: 6번째 잡기 +2", Charms.capture(nr, 1, {"k": 6})["n"] == 3)
-	nr.charms.assign(["guild", "bounty", "siege"])
-	check("사냥꾼 모임: 사냥 3개 = +3 (현상금 +1 더)", Charms.capture(nr, 1, {})["n"] == 5)
-	nr.charms.assign(["rainbow", "piggy", "twofork"])
-	check("무지개: 갈래 3 = +2", Charms.capture(nr, 1, {})["n"] == 3)
-	nr.charms.assign(["scar"])
-	Charms.on_end(nr, false)
-	Charms.on_end(nr, false)
-	check("패배의 기억: 2번 지면 저금 +1 더", Charms.bank_pay(nr, 1)["n"] == 2 and nr.stacks["scar"] == 2)
-	nr.charms.assign(["timebomb", "bounty"])
-	var gone := Charms.on_end(nr, true)
-	check("시한폭탄: 판 끝에 사라짐", gone == ["timebomb"] and nr.charms == ["bounty"])
-	nr.charms.assign(["cursedcoin"])
-	check("저주받은 동전: 잡기 ×2 · 지면 저금 안 한 돈 전부", Charms.capture(nr, 3, {})["n"] == 6 and Charms.loss_pct(nr) == 100)
-	nr.charms.assign(["devil"])
-	check("악마의 계약: 돈 ×1.5 · 못 팖", Charms.final(nr, 4) == 6 and nr.sell_charm(0) == -1)
-	nr.charms.assign(["interest", "evolution"])
-	nr.coins = 37
-	nr.bought = 7
-	check("이자 +6 (37원, 최대) · 진화의 표 +7 (7번 삼)", Charms.on_start(nr)["n"] == 13)
-	nr.charms.assign(["dice", "horseshoe"])
-	var hits := 0
-	for t in 400:
-		if Charms.capture(nr, 1, {})["n"] == 3:
-			hits += 1
-	check("주사위 + 편자: 약 1/2 확률로 ×3", hits > 150 and hits < 250, str(hits))
-	var dv := RunState.new(8)
-	dv.coins = 100
-	dv.offers.assign(["devil"])
-	var before_e := dv.enemy.duplicate()
-	check("악마의 계약 사면 기계 기물 하나 강화", dv.buy_charm("devil") and dv.enemy != before_e and dv.enemy_last.size() == 3)
 	var rr := RunState.new(9)
 	rr.games = 3
 	rr.coins = 10
@@ -396,10 +405,8 @@ func _store() -> void:
 	cr.coins = 100
 	var cards_ok := Store.buy(cr, "jam") and Store.buy(cr, "jam") and Store.buy(cr, "jam") and Store.why_not(cr, "jam") == "full"
 	check("카드: 잡음 3장까지", cards_ok and int(cr.cards["jam"]) == 3 and cr.coins == 100 - 18, "%s %d" % [cr.cards, cr.coins])
-	cr.charms.assign(["accomplice"])
-	check("공범: 사기 -1", Store.cheat_price(cr, "undo", 0) == 2)
 	cr.hard = true
-	check("하드 ×1.5", Store.cheat_price(cr, "undo", 0) == 4)
+	check("하드 ×1.5", Store.cheat_price(cr, "undo", 0) > Store.cheat_price(RunState.new(1), "undo", 0))
 	# 미션 기계 (11-30)
 	var mr := RunState.new(7)
 	var ok_all := true
@@ -408,29 +415,14 @@ func _store() -> void:
 		if not Missions.valid(ml) or Missions.reel_words(ml, 0).size() != 4 or Missions.text(ml, 0) == "":
 			ok_all = false
 	check("미션: 300줄 모두 말이 됨", ok_all)
-	var mx := {"w": "w_mate", "side": "enemy", "pc": "p_k", "at": "a_file", "v": 0, "b": "b_none", "sp": "", "n": 0, "st": "", "stake": 0, "hold": [false, false, false, false], "prog": 0}
-	check("미션: a열 메이트 = 3 × 3 × 3 = 27", Missions.base_pay(mr, mx) == 27, str(Missions.base_pay(mr, mx)))
+	var mx := {"w": "w_mate", "side": "enemy", "pc": "p_k", "at": "a_file", "v": 0, "b": "b_none", "sp": "", "n": 0, "st": "", "stake": 2, "hold": [false, false, false, false], "prog": 0}
+	check("대국 내기: a열 메이트 배당 = 메이트 3 × 킹 1 × a열 3 = 9", Missions.odds(mr, mx) == 9, str(Missions.odds(mr, mx)))
+	check("대국 내기: 수당 = 판돈 × 배당", Missions.pay(mr, mx) == 18)
 	check("미션: 칸 판단", Missions.at_ok("a_file", 0, Board.name_to_sq("a4")) and Missions.at_ok("a_corner", 0, Board.name_to_sq("h8")) and not Missions.at_ok("a_center", 0, Board.name_to_sq("c4")) and Missions.at_ok("a_center", 0, Board.name_to_sq("e5")))
 	check("미션: 기물 판단", Missions.piece_ok("p_n", "n") and not Missions.piece_ok("p_any", "k") and Missions.piece_ok("p_k", "k"))
-	mx["b"] = "b_curse"
-	check("미션: 저주 = ×3 · 벌금 절반", Missions.pay(mr, mx, false) == 81 and Missions.fine(mr, mx) == 41, "%d %d" % [Missions.pay(mr, mx, false), Missions.fine(mr, mx)])
-	mr.charms.assign(["m_pardon", "m_line"])
-	check("미션 부적: 면죄부 · 넷째 줄", Missions.fine(mr, mx) == 0 and Missions.lines(mr) == 4)
-	# 새 부적
-	var ch := RunState.new(1)
-	ch.charms.assign(["execute", "turncoat"])
-	var c1 := Charms.capture(ch, 3, {"up": true, "turn": true})
-	check("처형 +4 · 배신자 ×3 = 21", int(c1["n"]) == 21, str(c1["n"]))
-	ch.charms.assign(["rage", "short"])
-	check("기계 분노: +3점 → +4", int(Charms.swing(ch, 350.0)["n"]) == 4)
-	check("공매도: -3점 → +5", int(Charms.swing(ch, -400.0)["n"]) == 5)
-	ch.charms.assign(["tower"])
-	ch.coins = 120
-	check("동전 탑: 120원 = ×3", int(Charms.capture(ch, 2, {})["n"]) == 6)
-	ch.charms.assign(["humble"])
-	check("굴욕: 폰이 룩 잡기 ×2", int(Charms.capture(ch, 5, {"look": "p"})["n"]) == 10)
-	ch.charms.assign(["streak"])
-	check("무사고: 12수 = +2", int(Charms.bank_pay(ch, 1, 0, 12)["n"]) == 3)
+	mr.charms.assign(["prophet"])
+	check("예언자 부적: 대국 내기 배당 +1", Missions.odds(mr, mx) == 10)
+
 
 func _engine() -> void:
 	var e := FishEngine.new()

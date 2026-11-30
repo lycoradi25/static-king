@@ -19,8 +19,7 @@ func open() -> void:
 	undo.clear()
 	g.go_state(Game.St.SHOP)
 	g.store_sel = ""
-	if g.money_tab == "mission":
-		g.money_tab = "slot"
+	g.fx.emit("channel", {"ch": 2})
 	g.menu.save_run("shop")
 	g.analyze()
 	g.tut.on_shop()
@@ -86,11 +85,6 @@ func _press(id: String) -> void:
 				var before := rs.snapshot()
 				if rs.fuse(g.fuse["id"], g.fuse["core"], g.fuse["picks"]):
 					undo.append(before)
-					# 희생의 제단: 합체마다 돈 + 잡기 돈 쌓임
-					var alt := Charms.on_fuse(rs)
-					if alt > 0:
-						rs.add(alt)
-						g.fx.emit("charm", {"hits": Charms.slots_of(rs, "altar"), "labels": ["+%d" % alt]})
 					var core: int = g.fuse["core"]
 					g.fuse = {}
 					g.fx.emit("shake", {"amt": 12.0})

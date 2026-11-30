@@ -94,6 +94,8 @@ func line() -> String:
 		return hint
 	match step:
 		"select":
+			if g.state == Game.St.GAMBLE:
+				return T.s("tut_gamble")
 			return T.s("tut_select") if g.state == Game.St.PLAY else ""
 		"move":
 			return T.s("tut_move") if g.state == Game.St.PLAY else ""

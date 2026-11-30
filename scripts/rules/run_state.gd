@@ -30,6 +30,7 @@ var debt := 0                      # 빚 (판마다 갚음)
 var debt_miss := 0                 # 못 갚은 판 수 (쌓이면 기계가 강화)
 var mercs := 0                     # 용병 수 (3번째 줄 폰)
 var cards := {}                    # 사 둔 카드 수 (잡음 · 얼리기 · 매수, 판 중에 한 번씩)
+var free_charm := false            # 오늘 목표를 채움 → 상점 부적 하나 공짜 (13차)
 var rng := RandomNumberGenerator.new()
 var _tree := ConfigFile.new()
 
@@ -87,7 +88,7 @@ func _plan_enemy() -> void:
 		enemy_next = {}
 		return
 	var c: Array = cands[rng.randi_range(0, cands.size() - 1)]
-	enemy_next = {"sq": c[0], "id": c[1], "in": int(cfg("enemy_every", 2)) + Charms.enemy_delay(self)}
+	enemy_next = {"sq": c[0], "id": c[1], "in": int(cfg("enemy_every", 2))}
 
 func _enemy_step() -> void:
 	enemy_last = []
@@ -159,7 +160,6 @@ func next_of(code: String) -> Array[String]:
 func price(id: String) -> int:
 	var base := float(_tree.get_value(id, "price", 0))
 	var p := base * pow(float(cfg("price_growth", 1.3)), bought)
-	p *= 1.0 - Charms.discount(self, id.begins_with("fuse_")) / 100.0
 	return maxi(1, int(round(p)))
 
 func item_letter(id: String) -> String:
@@ -341,6 +341,8 @@ func buy_slot() -> bool:
 	return true
 
 func charm_price(id: String) -> int:
+	if free_charm:
+		return 0
 	var base := float(Charms.val(id, "price", 5))
 	return int(round(base * pow(float(cfg("price_growth", 1.3)), bought)))
 
@@ -351,6 +353,7 @@ func buy_charm(id: String) -> bool:
 	if not can_buy_charm(id):
 		return false
 	coins -= charm_price(id)
+	free_charm = false
 	charms.append(id)
 	offers.erase(id)
 	bought += 1
@@ -402,7 +405,7 @@ func snapshot() -> Dictionary:
 		"games": games, "hard": hard, "enemy": enemy.duplicate(), "enemy_next": enemy_next.duplicate(), "rng": rng.state,
 		"stacks": stacks.duplicate(), "slots": slots, "rerolls": rerolls, "enemy_last": enemy_last.duplicate(),
 		"mods": mods.duplicate(), "stock": stock, "debt": debt, "debt_miss": debt_miss, "mercs": mercs,
-		"cards": cards.duplicate()}
+		"cards": cards.duplicate(), "free_charm": free_charm}
 
 func restore(d: Dictionary) -> void:
 	coins = int(d.get("coins", coins))
@@ -411,6 +414,7 @@ func restore(d: Dictionary) -> void:
 	for k in a:
 		army[int(k)] = str(a[k])
 	bought = int(d.get("bought", bought))
+	free_charm = bool(d.get("free_charm", false))
 	charms.assign(d.get("charms", []))
 	offers.assign(d.get("offers", []))
 	games = int(d.get("games", games))

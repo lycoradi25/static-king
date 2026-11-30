@@ -3,7 +3,7 @@ extends RefCounted
 ## 판 중 사기: 돈 내는 무르기 · 묻기 + 돈 기계에서 사 둔 카드 (잡음 · 얼리기 · 매수) + 되감기 테이프.
 ## (11-30 사용자 "이 화면은 체스 기물 사고 강화+수 무르기 등 간단한 조작 정도만 하고 돈 관련은 다른 텝에")
 ## (11-30 사용자 "상대 스톡피쉬가 업그레이드 기물을 너무 잘써 … 플레이어가 돈으로 사기를 칠 수 있는 요소를 더 만들자")
-## 값은 Store.cheat_price (한 판 안에서 쓸 때마다 오름). 쓴 돈은 money.spent (위조지폐) · 관객 +1.
+## 값은 Store.cheat_price (한 판 안에서 쓸 때마다 오름). 쓴 돈은 money.spent.
 
 var g: Game
 var uses := {}               # 이번 판에 쓴 횟수 (값이 오름)
@@ -53,7 +53,6 @@ func _use_card(id: String) -> void:
 	if int(g.run.cards[id]) <= 0:
 		g.run.cards.erase(id)
 	uses[id] = 1
-	g.money.viewers += 1
 	g.fx.emit("sfx", {"k": "click"})
 
 func press(id: String) -> void:
@@ -129,7 +128,6 @@ func _pay(id: String, value: int = 0, force: int = -1) -> bool:
 	g.run.coins -= p
 	uses[id] = int(uses.get(id, 0)) + 1
 	g.money.spent += p
-	g.money.viewers += 1
 	g.fx.emit("sfx", {"k": "coin"})
 	g.fx.emit("pop", {"sq": -1, "text": "%s -%d" % [Store.name_of(id, T.lang), p], "delay": 0.3})
 	return true
@@ -139,9 +137,8 @@ func on_machine_move(from: int, to: int) -> void:
 	if call_sq < 0:
 		return
 	if from == call_sq:
-		var n := call_paid * int(Store.rule("prophecy_mul", 4)) * Charms.roller_mul(g.run)
-		g.money.pay(to, T.s("call_hit"), n, 0.2, Charms.slots_of(g.run, "highroller"), [])
-		g.money.viewers += 1
+		var n := call_paid * int(Store.rule("prophecy_mul", 4))
+		g.money.pay(to, T.s("call_hit"), n, 0.2)
 	else:
 		g.fx.emit("pop", {"sq": call_sq, "text": T.s("call_miss")})
 	call_sq = -1
@@ -157,7 +154,7 @@ func on_hint(m: String) -> void:
 
 # ---------- 무르기 · 되감기 ----------
 func push_hist() -> void:
-	hist.append({"board": g.board.copy(), "coins": g.run.coins, "earned": g.earned, "banked": g.banked, "banks": g.banks,
+	hist.append({"board": g.board.copy(), "coins": g.run.coins, "earned": g.earned,
 		"caps_n": g.caps_n, "tactics": g.tactics_seen.duplicate(true), "moves": g.moves_used, "seen": g.seen.duplicate(),
 		"last": g.last_move, "eval": g.eval_target, "bonus": g.bonus.duplicate(), "money": g.money.snap(), "mission": g.mission.snap(), "stacks": g.run.stacks.duplicate()})
 	if hist.size() > 30:
@@ -167,8 +164,6 @@ func _restore(h: Dictionary) -> void:
 	g.board = (h["board"] as Board).copy()
 	g.run.coins = h["coins"]
 	g.earned = h["earned"]
-	g.banked = h["banked"]
-	g.banks = h["banks"]
 	g.caps_n = h["caps_n"]
 	g.tactics_seen = (h["tactics"] as Dictionary).duplicate(true)
 	g.moves_used = h["moves"]

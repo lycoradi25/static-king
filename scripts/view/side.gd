@@ -21,28 +21,15 @@ static func play(s: TvScreen) -> void:
 		col = TvScreen.C_ACCENT
 	s.txt(Vector2(X, y), st, 22, col)
 	y += 22
-	s.txt(Vector2(X, y), "%s %d  ·  %s ● %d" % [T.s("moves_left"), g.moves_used, T.s("earned"), g.earned], 11, TvScreen.C_DIM)
-	y += 14
-	# 저금 (지면 저금 안 한 돈의 일부를 잃음): 저금까지 3수 안이면 노랗게
-	var tb := g.to_bank()
-	s.txt(Vector2(X, y), T.s("bank_line") % [g.banked, tb], 11, TvScreen.C_ACCENT if tb <= 3 and g.earned > g.banked else TvScreen.C_DIM)
-	y += 14
-	# 주식 · 관객 (있을 때만): 평가 막대가 곧 주식 값
-	var extra: Array[String] = []
-	if g.run.stock > 0:
-		extra.append(T.s("stock_now") % [g.run.stock, Store.stock_price(g.eval_target)])
-	if Charms.audience_pay(g.run) > 0:
-		extra.append("%s %d" % [T.s("fans"), g.money.viewers])
-	if not extra.is_empty():
-		s.txt(Vector2(X, y), "  ·  ".join(extra), 11, CheatView.C_CHEAT)
-		y += 14
+	s.txt(Vector2(X, y), "%s %d" % [T.s("moves_left"), g.moves_used], 11, TvScreen.C_DIM)
+	y += 16
+	# 대국 내기 (13차): 첫 수 전에 판돈 · 다시 돌리기, 맞으면 판돈 × 배당
+	y = bet_box(s, y)
 	var room := (CheatView.BAR_Y - 32.0 if g.cheat.open() else 360.0) - y
 	if g.inspect >= 0 and g.board.sq[g.inspect] != "":
 		info(s, Vector2(X, y), g.board.sq[g.inspect], g.board.meta.get(g.inspect, {}), room)
-	else:
-		var h := s.para(Vector2(X, y + 14), T.s("pays") % [Charms.bank_every(g.run), Charms.loss_pct(g.run)], 11, TvScreen.C_DIM, WD, int(room / 14.0) - 2)
-		if h + 44 < room:
-			s.para(Vector2(X, y + 30 + h), T.s("inspect_hint"), 11, TvScreen.C_DIM, WD)
+	elif room > 30:
+		s.para(Vector2(X, y + 14), T.s("inspect_hint"), 11, TvScreen.C_DIM, WD)
 	CheatView.bar(s)
 	if g.state == Game.St.PLAY:
 		if not g.bonus.is_empty():
@@ -53,6 +40,42 @@ static func play(s: TvScreen) -> void:
 		s.button(Rect2(X, 402, 110 if armed else 90, 22), T.s("resign_sure") if armed else T.s("resign"), "resign")
 	if g.engine_note != "":
 		s.txt(Vector2(X, 368), g.engine_note, 11, TvScreen.C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
+
+## 대국 내기 칸 (미션 한 줄). 돌려줌 = 아래 y
+static func bet_box(s: TvScreen, y: float) -> float:
+	var g := s.game
+	var mf := g.mission
+	if mf.lines.is_empty():
+		return y
+	var l: Dictionary = mf.lines[0]
+	var st := str(l["st"])
+	var col := Color(0.5, 1.0, 0.5) if st == "ok" else (TvScreen.C_RED if st == "fail" else TvScreen.C_TEXT)
+	var r := Rect2(X - 4, y, WD + 8, 0)
+	s.txt(Vector2(X, y + 11), T.s("mb_title"), 11, CheatView.C_CHEAT)
+	var sk := int(l["stake"])
+	var right := T.s("mb_odds") % Missions.odds(g.run, l)
+	if st == "ok":
+		right = T.s("m_ok") + " +%d" % Missions.pay(g.run, l)
+	elif st == "fail":
+		right = T.s("m_fail")
+	s.txt(Vector2(X, y + 11), right, 11, col if st != "" else TvScreen.C_ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, WD)
+	y += 16
+	y += s.para(Vector2(X, y + 10), Missions.text(l, T.lang), 11, col, WD, 3) + 2
+	if mf.can_tune():
+		s.button(Rect2(X, y, 88, 18), T.s("m_stake") % sk if sk > 0 else T.s("m_stake0"), "mstake:0", true, 10)
+		var sp := mf.spin_price()
+		s.button(Rect2(X + 94, y, 88, 18), T.s("m_spin") % sp, "mspin:0", g.run.coins >= sp, 10)
+		y += 22
+		y += s.para(Vector2(X, y + 9), T.s("mb_hint"), 9, TvScreen.C_DIM, WD, 2)
+	else:
+		var tail := T.s("m_stake") % sk if sk > 0 else T.s("mb_nostake")
+		if str(l["sp"]) != "" and st == "":
+			tail += "  ·  " + T.s("m_prog") % [int(l["prog"]), int(l["n"])]
+		s.txt(Vector2(X, y + 10), tail, 10, TvScreen.C_DIM)
+		y += 14
+	r.size.y = y - r.position.y + 4
+	s.draw_rect(r, Color(CheatView.C_CHEAT, 0.5), false, 1.0)
+	return y + 8
 
 ## 기물 하나 설명: 이름 · 걸음 · 능력 · 남은 횟수 · 걸음 그림. 돌려줌 = 쓴 높이
 static func info(s: TvScreen, pos: Vector2, code: String, meta: Dictionary, max_h: float, wd: float = WD, show_diagram := true) -> float:
@@ -133,11 +156,18 @@ static func shop(s: TvScreen) -> void:
 	s.txt(Vector2(X, y), T.s("shop"), 22, TvScreen.C_ACCENT)
 	var sel := g.shop_sel
 	if sel < 0 or not rs.army.has(sel):
-		# 돈 관련은 오른쪽 돈 기계로 (11-30 사용자 "이 화면은 체스 기물 사고 강화+수 무르기 등 간단한 조작 정도만")
-		var h := s.para(Vector2(X, y + 22), T.s("shop_hint"), 11, TvScreen.C_DIM, WD)
-		s.button(Rect2(X, y + 34 + h, WD, 30), T.s("to_money_btn"), "view", true, 12)
-		var sum := T.s("money_sum") % [rs.charms.size(), rs.slots, rs.stock]
-		s.para(Vector2(X, y + 82 + h), sum, 10, CheatView.C_CHEAT, WD, 3)
+		# 상점 = 기물 · 부적 · 가게 (13차: 돈 기계 없음, 탭 두 개)
+		var h := s.para(Vector2(X, y + 22), T.s("shop_hint"), 10, TvScreen.C_DIM, WD, 3)
+		var ty := y + 26 + h
+		s.button(Rect2(X, ty, 90, 18), ("> " if g.shop_tab == "charm" else "") + T.s("tab_charm"), "tab_charm", true, 10)
+		s.button(Rect2(X + 94, ty, 88, 18), ("> " if g.shop_tab == "store" else "") + T.s("tab_store"), "tab_store", true, 10)
+		if rs.free_charm:
+			s.txt(Vector2(X, ty + 32), T.s("free_charm"), 10, TvScreen.C_ACCENT)
+			ty += 14
+		if g.shop_tab == "store":
+			CheatView.store(s, ty + 22)
+		else:
+			CharmView.shop(s, ty + 22)
 		_enemy_note(s)
 	else:
 		TreeView.draw(s)

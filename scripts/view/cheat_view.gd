@@ -72,12 +72,6 @@ static func marks(s: TvScreen) -> void:
 static func store(s: TvScreen, y: float, x: float = X, wd: float = WD) -> void:
 	var g := s.game
 	var rs := g.run
-	# 지금 가진 것: 주식 · 빚 · 다음 판 효과
-	var st := T.s("stock_line") % [rs.stock, Store.stock_cap(rs), Store.stock_price(g.eval_target)]
-	if rs.debt > 0:
-		st += "  ·  " + T.s("debt_line") % rs.debt
-	s.txt(Vector2(x, y + 10), st, 10, TvScreen.C_ACCENT)
-	y += 14
 	if rs.hard and not rs.enemy_next.is_empty():
 		var i: int = rs.enemy_next["sq"]
 		var t := T.s("enemy_next") % [int(rs.enemy_next["in"]), Board.sq_name(i), Pieces.name_of(rs.enemy[i], T.lang), Pieces.name_of(rs.item_letter(rs.enemy_next["id"]), T.lang)]

@@ -21,18 +21,10 @@ func show(evs: Array, mult: int = 1, big: bool = false) -> void:
 					v = int(ceil(v / 2.0))
 				if game.logging:
 					game.ev_log.append({"k": "cap", "v": v, "mover": "", "look": "", "moves": game.moves_used, "again": not game.bonus.is_empty(), "power": true, "eval": game.eval_target})
-				# 능력으로 잡아도 잡기 돈 (부적: 도화선 등)
+				# 능력으로 잡음 (13차: 대국에서는 돈 없음)
 				game.caps_n += 1
-				game.money.viewers += 1
-				var c := Charms.capture(game.run, v, {"power": true, "moves": game.moves_used, "again": not game.bonus.is_empty(), "k": game.caps_n, "eval": game.eval_target})
-				v = Charms.final(game.run, c["n"])
-				game.run.add(v)
-				game.earned += v
-				_pop(e["sq"], "%s +%d" % [T.s(e["label"]), v], d)
-				if not c["hits"].is_empty():
-					game.fx.emit("charm", {"hits": c["hits"], "labels": c["labels"], "delay": d})
+				_pop(e["sq"], T.s(e["label"]), d)
 				game.fx.emit("sfx", {"k": "capture", "delay": 0.1 + d})
-				game.fx.emit("sfx", {"k": "coin", "delay": 0.25 + d})
 				kills += 1
 			"stun":
 				_pop(e["sq"], T.s("stun"), d)

@@ -17,7 +17,7 @@ func reset() -> void:
 	lines.clear()
 	spins = 0
 	total = 0
-	free_spin = Charms.has(g.run, "m_regular")
+	free_spin = false
 	for k in Missions.lines(g.run):
 		lines.append(Missions.roll(g.run))
 	g.fx.emit("reels", {"lines": range(lines.size())})
@@ -184,13 +184,14 @@ func _win(i: int, sq: int, safe: bool = false) -> void:
 			chained = true
 	l["st"] = "ok"
 	var n := Missions.pay(g.run, l, chained)
+	if n <= 0:
+		g.fx.emit("mission", {"i": i, "ok": true, "n": 0})
+		return
 	total += n
 	if g.logging:
 		g.ev_log.append({"k": "mission", "v": n, "id": "%s%s" % [l["w"], l["sp"]], "moves": g.moves_used})
-	g.money.viewers += 1
 	var label := T.s("mission_ok") % (i + 1)
 	if safe:
-		n = Charms.final(g.run, n)
 		g.run.add(n)
 		g.money.back += n
 		g.fx.emit("pop", {"sq": sq, "text": "%s +%d" % [label, n], "delay": 0.5})
@@ -199,13 +200,6 @@ func _win(i: int, sq: int, safe: bool = false) -> void:
 	g.fx.emit("mission", {"i": i, "ok": true, "n": n})
 	g.fx.emit("glow", {"amt": 1.0})
 	g.fx.emit("sfx", {"k": "win", "delay": 0.3})
-	# 만점: 모든 줄 성공
-	if Charms.has(g.run, "m_full") and lines.all(func(o: Dictionary) -> bool: return str(o["st"]) == "ok"):
-		var b := total * int(Charms.val("m_full", "amt", 1))
-		g.run.add(b)
-		g.money.back += b
-		g.fx.emit("pop", {"sq": -1, "text": "%s +%d" % [Charms.name_of("m_full", T.lang), b], "delay": 0.9})
-		g.fx.emit("charm", {"hits": Charms.slots_of(g.run, "m_full"), "labels": ["+%d" % b], "delay": 0.9})
 
 func _lose(i: int, sq: int) -> void:
 	var l: Dictionary = lines[i]

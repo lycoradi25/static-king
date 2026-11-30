@@ -1,6 +1,7 @@
 class_name Missions
 extends RefCounted
-## 미션 기계 규칙 (data/missions.cfg). 판이 시작되면 릴 4칸 (때 · 누가 · 어디 · 보너스) 이 돌아 미션 줄을 만듦.
+## 대국 내기 규칙 (data/missions.cfg). 13차: 미션 릴 → 대국 내기 한 줄 (판돈 × 배당). 대국에서 돈이 생기는 유일한 길.
+## 릴 4칸 (때 · 누가 · 어디 · 보너스) 이 돌아 내기 줄을 만듦.
 ## (11-30 사용자 "오른쪽 기계 아래쪽에 돌아가는 기계?로 주 수입인 미션" · "미션 기계 더 다양하게 미션 나오게 설계해봐")
 ## 한 줄 = {"w": 때, "side": me|enemy, "pc": 기물, "at": 어디, "v": 어디 숫자, "b": 보너스, "sp": 특별 ("" = 아님), "n": 특별 숫자,
 ##   "st": "" 진행 · ok 성공 · fail 실패, "stake": 얹은 돈, "hold": [릴 4칸 잠금], "prog": 특별 진행}
@@ -28,13 +29,11 @@ static func of_reel(reel: String) -> Array[String]:
 			out.append(id)
 	return out
 
-static func _pick(rs: RunState, ids: Array[String], lucky: bool = false) -> String:
+static func _pick(rs: RunState, ids: Array[String]) -> String:
 	var total := 0.0
 	var ws: Array[float] = []
 	for id in ids:
 		var w := float(val(id, "weight", 1.0))
-		if lucky and bool(val(id, "lucky", false)):
-			w *= float(Charms.val("m_lucky", "amt", 3))
 		ws.append(w)
 		total += w
 	var r := rs.rng.randf() * total
@@ -44,9 +43,9 @@ static func _pick(rs: RunState, ids: Array[String], lucky: bool = false) -> Stri
 			return ids[k]
 	return ids.back()
 
-## 이번 판 줄 수 (넷째 줄 부적 +1)
-static func lines(rs: RunState) -> int:
-	return int(rule("lines", 3)) + Charms.slots_of(rs, "m_line").size() * int(Charms.val("m_line", "amt", 1))
+## 이번 판 줄 수
+static func lines(_rs: RunState) -> int:
+	return int(rule("lines", 1))
 
 ## 새 줄 하나
 static func roll(rs: RunState) -> Dictionary:
@@ -58,12 +57,11 @@ static func roll(rs: RunState) -> Dictionary:
 ## 잠기지 않은 칸만 다시 돌림 (말이 안 되는 조합은 걸러 냄)
 static func reroll(rs: RunState, l: Dictionary) -> void:
 	var h: Array = l["hold"]
-	var lucky := Charms.has(rs, "m_lucky")
 	if not h[3]:
-		l["b"] = _pick(rs, of_reel("bonus"), lucky)
+		l["b"] = _pick(rs, of_reel("bonus"))
 		# 첫 판은 저주 없음 (아직 미션을 모름)
 		while rs.games <= 1 and str(l["b"]) == "b_curse":
-			l["b"] = _pick(rs, of_reel("bonus"), lucky)
+			l["b"] = _pick(rs, of_reel("bonus"))
 	var keep_sp: bool = str(l["sp"]) != "" and (h[0] or h[1] or h[2])
 	if keep_sp:
 		return
@@ -129,32 +127,30 @@ static func valid(l: Dictionary) -> bool:
 		return false
 	return true
 
-# ---------- 수당 ----------
-## 성공하면 받을 돈 (보너스 · 판돈 빼고). games = 몇 번째 도전
-static func base_pay(rs: RunState, l: Dictionary) -> int:
+# ---------- 배당 ----------
+## 배당 (판돈 ×). 어려울수록 큼 + 보너스 칸 + 예언자 부적
+static func odds(rs: RunState, l: Dictionary) -> int:
 	var m := 1.0
 	if str(l["sp"]) != "":
 		var ms := str(val(l["sp"], "muls", "3")).split(",")
 		m = float(ms[clampi(int(l["v"]), 0, ms.size() - 1)])
 	else:
 		m = float(val(l["w"], "mul", 1.0)) * float(val(l["pc"], "mul", 1.0)) * float(val(l["at"], "mul", 1.0))
-	var n := float(rule("base", 3)) * m * (1.0 + maxi(0, rs.games - 1) * float(rule("grow", 0.25)))
-	return clampi(int(round(n)), 1, int(rule("max_pay", 150)))
-
-## 보너스까지 (chained = 다른 줄이 먼저 성공함)
-static func pay(rs: RunState, l: Dictionary, chained: bool) -> int:
-	var n := base_pay(rs, l)
+	var o := maxi(2, int(round(m)))
 	match str(l["b"]):
-		"b_plus": n += int(rule("plus", 5))
-		"b_chain": n *= int(rule("chain_mul", 2)) if chained else 1
-		_: n *= int(val(l["b"], "mul", 1))
-	return n + int(l["stake"]) * int(rule("stake_mul", 3)) * Charms.roller_mul(rs)
+		"b_plus": o += int(rule("plus", 2))
+		_: o *= int(val(l["b"], "mul", 1))
+	return clampi(o + Charms.total(rs, "prophet"), 2, int(rule("max_odds", 60)))
 
-## 저주 벌금 (면죄부 부적 = 0)
-static func fine(rs: RunState, l: Dictionary) -> int:
-	if str(l["b"]) != "b_curse" or Charms.has(rs, "m_pardon"):
+## 맞으면 받는 돈 (판돈 × 배당, 판돈 포함). 판돈이 없으면 0
+static func pay(rs: RunState, l: Dictionary, _chained: bool = false) -> int:
+	return int(l["stake"]) * odds(rs, l)
+
+## 저주: 실패하면 판돈만큼 더 냄
+static func fine(_rs: RunState, l: Dictionary) -> int:
+	if str(l["b"]) != "b_curse":
 		return 0
-	return int(ceil(base_pay(rs, l) * 3 / 2.0))
+	return int(l["stake"])
 
 ## 다시 돌리기 값 (이번 판 uses 번째, 두 배씩)
 static func spin_price(uses: int) -> int:

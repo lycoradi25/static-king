@@ -8,17 +8,14 @@ const WD := SidePanel.WD
 
 static func group_color(id: String) -> Color:
 	match Charms.group(id):
-		"hunt": return Color(0.95, 0.45, 0.38)
-		"vault": return Color(0.45, 0.85, 0.55)
-		"tactic": return Color(0.50, 0.70, 1.0)
-		"monster": return Color(0.78, 0.55, 0.95)
-		"shop": return Color(0.95, 0.85, 0.45)
+		"ball": return Color(1.0, 0.95, 0.75)
+		"safe": return Color(0.45, 0.85, 0.55)
+		"piece": return Color(0.50, 0.70, 1.0)
+		"bet": return Color(0.95, 0.45, 0.38)
 		"luck": return Color(0.40, 0.90, 0.90)
 		"special": return Color(1.0, 0.75, 0.25)
+		"match": return Color(1.0, 0.45, 0.75)
 		"curse": return Color(0.75, 0.15, 0.25)
-		"swing": return Color(0.55, 0.95, 0.40)
-		"cheat": return Color(1.0, 0.45, 0.75)
-		"mission": return Color(1.0, 0.6, 0.2)
 	return TvScreen.C_TEXT
 
 ## 돌려줌 = 쓴 아래 y

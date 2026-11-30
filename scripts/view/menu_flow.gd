@@ -34,6 +34,8 @@ func resume() -> void:
 	g.run.restore(d.get("run", {}))
 	if str(d.get("where", "play")) == "shop":
 		g.shop.open()
+	elif str(d.get("where", "play")) == "gamble":
+		g.gamble.begin(false)
 	else:
 		g.start_stage()
 
@@ -43,15 +45,6 @@ func press(id: String) -> void:
 	g.fx.emit("sfx", {"k": "click"})
 	if id == "lang":
 		T.lang = 1 - T.lang
-		return
-	if id == "view":
-		# 돈 기계 ↔ TV (11-30 사용자 "파칭코 머신같은걸 오른쪽에 둬서 화면 전환이 되게")
-		if can_view():
-			g.view = "tv" if g.view == "money" else "money"
-			g.fx.emit("sfx", {"k": "static"})
-		return
-	if id.begins_with("mtab:"):
-		g.money_tab = id.substr(5)
 		return
 	if id.begins_with("mhold:") or id.begins_with("mspin:") or id.begins_with("mstake:"):
 		g.mission.press(id)
@@ -63,9 +56,9 @@ func press(id: String) -> void:
 				return
 			if id == "new_hard" and hard_unlocked():
 				start_hard(Save.get_carry())
-				g.start_stage()
+				g.gamble.begin()
 			elif id == "new_run" or not can_resume():
-				g.start_stage()
+				g.gamble.begin()
 			else:
 				# 빈 곳 누르기 · 스페이스 = 이어 하기
 				resume()
@@ -92,17 +85,20 @@ func press(id: String) -> void:
 				clear_run()
 				g.go_state(Game.St.END)
 			else:
+				# 13차: 지면 다음 날 = CH 1 도박부터
 				rs.lose()
-				g.shop.open()
+				g.gamble.begin()
+		Game.St.GAMBLE:
+			g.gamble.press(id)
 		Game.St.SHOP:
 			g.shop.press(id)
 		Game.St.END:
 			if id == "new_hard":
 				start_hard(rs.snapshot() if not rs.hard else Save.get_carry())
-				g.start_stage()
+				g.gamble.begin()
 			elif id == "new_normal":
 				g.run = RunState.new(g.rng.randi())
-				g.start_stage()
+				g.gamble.begin()
 
 ## 하드 모드 시작: carry = 보통 모드를 깬 때의 군대 · 돈 · 부적 (없으면 처음부터). 이어 가면 기계도 미리 강화
 func start_hard(carry: Dictionary) -> void:
@@ -119,10 +115,9 @@ func start_hard(carry: Dictionary) -> void:
 
 ## ESC · 우클릭: 열린 것을 하나씩 닫음 (11-30 사용자 "esc로 창 나간다거나")
 func back() -> void:
-	if g.view == "money":
-		g.view = "tv"
-		return
 	match g.state:
+		Game.St.GAMBLE:
+			g.gamble.back()
 		Game.St.SHOP:
 			if g.shop.back():
 				g.fx.emit("sfx", {"k": "click"})
@@ -145,6 +140,11 @@ func key_next() -> void:
 				g.go_state(Game.St.PLAY)
 				g.powers.show(Monsters.on_start(g.board), 1)
 		Game.St.RESULT: press("next")
+		Game.St.GAMBLE:
+			if g.gamble.can_roll():
+				press("groll")
+			elif not g.gamble.spinning():
+				press("continue")
 		Game.St.SHOP:
 			if g.fuse.is_empty():
 				press("continue")
@@ -155,6 +155,6 @@ func key_next() -> void:
 func hard_unlocked() -> bool:
 	return Save.get_flag("cleared") or Save.get_flag("hard_cleared")
 
-## 돈 기계로 넘어갈 수 있나 (켜기 · 소개 · 엔딩에는 안 됨)
+## 돈 기계로 넘어갈 수 있나 → 13차에 돈 기계를 뺌 (TV 하나 + 채널)
 func can_view() -> bool:
-	return g.state in [Game.St.SHOP, Game.St.PLAY, Game.St.THINK, Game.St.RESULT]
+	return false

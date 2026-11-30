@@ -54,7 +54,7 @@ static func cheat_price(rs: RunState, id: String, uses: int, value: int = 0) -> 
 		"add": p *= uses + 1
 	if rs.hard:
 		p *= float(rule("hard_mul", 1.5))
-	return maxi(1, int(ceil(p)) - Charms.cheat_discount(rs))
+	return maxi(1, int(ceil(p)))
 
 static func aims(id: String) -> bool:
 	return bool(val(id, "aim", false))
@@ -77,7 +77,7 @@ static func stock_price(eval_cp: float) -> int:
 	return clampi(int(round(v)), int(rule("stock_min", 2)), int(rule("stock_max", 12)))
 
 static func stock_cap(rs: RunState) -> int:
-	return int(rule("stock_cap", 3)) + Charms.stock_bonus(rs)
+	return int(rule("stock_cap", 3))
 
 static func item_price(rs: RunState, id: String, eval_cp: float = 0.0) -> int:
 	match id:

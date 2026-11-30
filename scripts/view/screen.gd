@@ -147,7 +147,8 @@ func _draw() -> void:
 		_:
 			_draw_top()
 			_draw_board()
-			_draw_eval()
+			if game.state != Game.St.GAMBLE:
+				_draw_eval()
 			_draw_side()
 			_draw_machine()
 			match game.state:
@@ -198,6 +199,8 @@ func _draw_top() -> void:
 	var rs := game.run
 	txt(Vector2(BX, 30), "%s%s %d  ·  %s %d" % ["[%s] " % T.s("hard") if rs.hard else "", T.s("game_n"), rs.games, T.s("upgrades_n"), rs.bought], 11, C_RED if rs.hard else C_TEXT)
 	txt(Vector2(448, 30), "%s  ● %d" % [T.s("coins"), rs.coins], 11, C_ACCENT)
+	var ch := 1 if game.state == Game.St.GAMBLE else (2 if game.state == Game.St.SHOP else 3)
+	txt(Vector2(W - 70, 30), "CH %d" % ch, 11, C_DIM)
 
 func _draw_board() -> void:
 	var b := game.board
@@ -235,7 +238,8 @@ func _draw_board() -> void:
 		draw_line(c - Vector2(10, 10), c + Vector2(10, 10), Color(0.9, 0.9, 0.9, 0.5), 1.0)
 		draw_line(c - Vector2(10, -10), c + Vector2(10, -10), Color(0.9, 0.9, 0.9, 0.5), 1.0)
 		draw_arc(c, 7.0, 0, TAU, 12, Color(0.9, 0.9, 0.9, 0.5), 1.0)
-	CheatView.marks(self)
+	if game.state != Game.St.GAMBLE:
+		CheatView.marks(self)
 	# 갈 수 있는 칸 (점 = 빈칸, 고리 = 잡기)
 	for m in game.targets:
 		var t := Board.name_to_sq(m.substr(2, 2))
@@ -260,6 +264,8 @@ func _draw_board() -> void:
 		var t: float = ease(a["t"], -2.0)
 		var pos: Vector2 = sq_rect(a["from"]).position.lerp(sq_rect(a["to"]).position, t)
 		_piece(pos, b.sq[a["to"]] if b.sq[a["to"]] != "" else a["p"])
+	if game.state == Game.St.GAMBLE:
+		GambleView.board(self)
 	if dragging and drag_from >= 0 and b.sq[drag_from] != "":
 		_piece(hover - Vector2(SQ, SQ) * 0.5, b.sq[drag_from])
 
@@ -291,7 +297,9 @@ func _draw_eval() -> void:
 	txt(Vector2(4, BY - 6), label, 11, C_ACCENT)
 
 func _draw_side() -> void:
-	if game.state == Game.St.SHOP:
+	if game.state == Game.St.GAMBLE:
+		GambleView.side(self)
+	elif game.state == Game.St.SHOP:
 		SidePanel.shop(self)
 	else:
 		SidePanel.play(self)
@@ -327,9 +335,6 @@ func _draw_result() -> void:
 		txt(Vector2(r.position.x, r.position.y + 170), T.s(game.result_reason), 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	txt(Vector2(r.position.x, r.position.y + 200), "%s  ● %d" % [T.s("earned"), game.earned], 16, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var y := r.position.y + 220
-	if game.lost > 0:
-		txt(Vector2(r.position.x, y), T.s("lost_line") % game.lost, 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		y += 16
 	if game.money.back > 0:
 		txt(Vector2(r.position.x, y), T.s("back_line") % game.money.back, 11, CheatView.C_CHEAT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 16
@@ -338,9 +343,6 @@ func _draw_result() -> void:
 		for id in game.broken:
 			nm.append(Charms.name_of(id, T.lang))
 		txt(Vector2(r.position.x, y), T.s("broken") % ", ".join(nm), 11, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		y += 16
-	if game.comfort > 0:
-		txt(Vector2(r.position.x, y), T.s("comfort") % game.comfort, 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 16
 	button(Rect2(r.get_center().x - 60, maxf(r.position.y + 236, y + 4), 120, 28), T.s("continue"), "next")
 

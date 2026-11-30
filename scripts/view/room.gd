@@ -29,19 +29,8 @@ var overlay: Control              # TV 화면 위 (부적 설명)
 var _tip := -1
 var _hit: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 부적이 터진 뒤 흔들림 (칸마다)
 var _labels: Array[String] = ["", "", "", "", "", "", "", ""]     # 터질 때 스티커 옆에 뜨는 글 ("+3" · "×2")
-var pan := 0.0                    # 0 = TV, 1 = 오른쪽 돈 기계 (cabinet.gd)
-var pan_to := 0.0
-var lever := 0.0                  # 돈 기계 레버를 당긴 정도 (1 → 0)
-var can_pan := false              # 화살표를 보일까 (켜기 · 소개 중에는 안 보임)
-var money_tex: TextureRect
-var game: Game                    # 돈 기계 미션 릴 · 전광판이 읽음
-var reel_spin: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # 미션 릴 줄마다 남은 도는 시간
-var led_msg := ""                 # 전광판에 번쩍이는 글 (미션 성공 · 실패)
-var led_msg_t := 0.0
-var led_ok := true
-var led_i := 0
-var led_n := 0
-var drop := 0.0                   # 동전 받이로 동전이 쏟아짐 (1 → 0)
+var channel := 1                  # CH 손잡이 (1 도박 · 2 상점 · 3 대국, 13차)
+var knob := 0.0                   # 손잡이 각도 (channel 을 따라감)
 
 func _ready() -> void:
 	font = load("res://assets/fonts/Galmuri11-Bold.ttf")
@@ -85,23 +74,7 @@ func tv_rect() -> Rect2:
 	var k := minf(1.1, minf(s.x * 0.94 / w, (s.y * DESK - 100.0) / h))
 	var tw := w * k
 	var th := h * k
-	return Rect2((s.x - tw) / 2.0 - pan * Cabinet.pan_x(self), s.y * DESK - th + 6.0 * k, tw, th)
-
-## 돈 기계 화면 (SubViewport MoneyScreen) 을 붙임
-func setup_money(vp2: SubViewport) -> void:
-	money_tex = TextureRect.new()
-	money_tex.texture = vp2.get_texture()
-	money_tex.stretch_mode = TextureRect.STRETCH_SCALE
-	money_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	money_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	money_tex.mouse_filter = MOUSE_FILTER_IGNORE
-	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/crt.gdshader")
-	m.set_shader_parameter("curve", 0.0)
-	m.set_shader_parameter("scan", 0.05)
-	money_tex.material = m
-	add_child(money_tex)
-	move_child(money_tex, screen_tex.get_index() + 1)
+	return Rect2((s.x - tw) / 2.0, s.y * DESK - th + 6.0 * k, tw, th)
 
 func scale_k() -> float:
 	return tv_rect().size.x / (SCREEN_W + BEZEL.x * 2 + SIDE_W)
@@ -129,19 +102,7 @@ func _process(dt: float) -> void:
 	for i in _hit.size():
 		_hit[i] = maxf(0.0, _hit[i] - dt * 1.5)
 	_shake_off = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake
-	pan = move_toward(pan, pan_to, dt * 2.6)
-	pan = lerpf(pan, pan_to, minf(1.0, dt * 6.0))
-	lever = maxf(0.0, lever - dt * 2.0)
-	led_msg_t = maxf(0.0, led_msg_t - dt)
-	drop = maxf(0.0, drop - dt * 1.5)
-	for i in reel_spin.size():
-		reel_spin[i] = maxf(0.0, reel_spin[i] - dt)
-	if money_tex:
-		var mr := Cabinet.screen_rect(self)
-		money_tex.position = mr.position
-		money_tex.size = mr.size
-		money_tex.visible = mr.position.x < size.x
-		screen_tex.visible = screen_rect().end.x > 0.0
+	knob = lerpf(knob, -1.7 + channel * 0.85, minf(1.0, dt * 8.0))
 	if screen_tex:
 		var r := screen_rect()
 		screen_tex.position = r.position
@@ -151,7 +112,7 @@ func _process(dt: float) -> void:
 	var t := tv_rect()
 	room_mat.set_shader_parameter("size", size)
 	var tvc := t.position + Vector2((t.size.x - SIDE_W * scale_k()) / 2.0, t.size.y / 2.0)
-	room_mat.set_shader_parameter("tv_center", tvc.lerp(Cabinet.screen_rect(self).get_center(), pan))
+	room_mat.set_shader_parameter("tv_center", tvc)
 	room_mat.set_shader_parameter("tv_power", 0.85 + glow * 0.9 + noise * 0.4 + 0.05 * sin(led_t * 7.0))
 	room_mat.set_shader_parameter("desk_y", DESK)
 	body.queue_redraw()
@@ -204,7 +165,7 @@ func _draw_body() -> void:
 		body.draw_circle(kc, 38 * k, Color(0.05, 0.05, 0.05))
 		body.draw_circle(kc, 33 * k, Color(0.22, 0.21, 0.2))
 		body.draw_circle(kc, 25 * k, Color(0.30, 0.28, 0.26))
-		var ang := -0.8 + j * 1.9 + sin(led_t * 0.3 + j) * 0.05
+		var ang := (knob if j == 0 else 1.1) + sin(led_t * 0.3 + j) * 0.05
 		body.draw_line(kc, kc + Vector2(cos(ang), sin(ang)) * 24 * k, Color(0.85, 0.8, 0.7), 3.0 * k)
 		body.draw_string(font, kc + Vector2(-40, 54) * k, ["CH", "VOL"][j], HORIZONTAL_ALIGNMENT_CENTER, 80 * k, int(11 * maxf(1.0, k)), Color(0.6, 0.55, 0.45))
 	# 스피커 구멍
@@ -245,11 +206,7 @@ func _draw_body() -> void:
 			body.draw_string(font, Vector2(8, 26 + ln * 18) * k, part, HORIZONTAL_ALIGNMENT_LEFT, 110 * k, int(11 * maxf(1.0, k)), Color(0.2, 0.12, 0.1))
 			ln += 1
 		body.draw_set_transform(Vector2.ZERO)
-	Cabinet.draw(self)
 	_draw_charms(t, k)
-	Cabinet.draw_mini(self)
-	if can_pan:
-		Cabinet.draw_arrow(self)
 	# 화면 유리 반사 (위쪽 엷은 빛)
 	var gl := sr.grow(-6 * k)
 	body.draw_rect(Rect2(gl.position, Vector2(gl.size.x, gl.size.y * 0.18)), Color(1, 1, 1, 0.025))
