@@ -315,6 +315,11 @@ func _run_state() -> void:
 	var later := RunState.new(3)
 	later.games = 9
 	check("기계 퀸은 판이 갈수록 커짐", Slot.queen_w(later) > Slot.queen_w(sl))
+	# 상납금 (5일마다)
+	check("상납: 5 · 10일째 밤", Tribute.due(5) and Tribute.due(10) and not Tribute.due(4))
+	check("상납: 1주 40 · 2주 126 · 3주 176", Tribute.amount(1) == 40 and Tribute.amount(2) == 126 and Tribute.amount(3) == 176, "%d %d" % [Tribute.amount(2), Tribute.amount(3)])
+	check("상납: 6일째 = 2주 1일 · 4일 남음", Tribute.week_of(6) == 2 and Tribute.day_in_week(6) == 1 and Tribute.days_left(6) == 4)
+	check("모자람 경고: 이틀 전부터", Tribute.short(3, 10) == 30 and Tribute.short(2, 10) == 0 and Tribute.short(5, 50) == 0)
 	# 상점에 부적: 첫 상점엔 없고 두 번째부터 3개, 사면 값 오름 · 칸 3개 · 팔기
 	var sr := RunState.new(9)
 	sr.lose()

@@ -143,5 +143,26 @@ func _init() -> void:
 	g2.go_state(Game.St.RESULT)
 	g2.press("next")
 	check("이어 하기: 이기면 지움", Save.get_run().is_empty() and not g2.menu.can_resume())
+	# 상납금: 5일째 밤에 못 내면 게임 끝
+	var t := Game.new()
+	root.add_child(t)
+	await process_frame
+	t.tut.step = ""
+	t.menu.autosave = false
+	t.run.games = 5
+	t.run.coins = 10
+	t.start_stage()
+	t.go_state(Game.St.PLAY)
+	t._finish(false, "mated")
+	t.press("next")
+	check("상납: 5일째 밤 돈 모자람 → 게임 끝", t.state == Game.St.END and t.broke)
+	t.press("new_normal")
+	check("상납 실패 뒤 새로 시작 = 아침 기계", t.state == Game.St.GAMBLE and not t.broke and t.run.games == 1)
+	t.run.games = 5
+	t.run.coins = 100
+	t.start_stage()
+	t._finish(false, "mated")
+	t.press("next")
+	check("상납: 돈이 있으면 냄 → 다음 날", t.state == Game.St.GAMBLE and t.run.coins == 60 and t.run.games == 6, "%d %d" % [t.run.coins, t.run.games])
 	print("RESULT " + ("OK" if fails == 0 else "FAIL %d" % fails))
 	quit(0)

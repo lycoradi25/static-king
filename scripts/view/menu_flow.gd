@@ -85,7 +85,17 @@ func press(id: String) -> void:
 				clear_run()
 				g.go_state(Game.St.END)
 			else:
-				# 13차: 지면 다음 날 = CH 1 도박부터
+				# 14차: 5일째 밤 = 상납금. 못 내면 게임 끝 (11-30 결정 카드 "돈 마감 + 주간 미션 (섞기)")
+				if Tribute.due(rs.games):
+					var amt := Tribute.this_week(rs.games)
+					if rs.coins < amt:
+						g.broke = true
+						clear_run()
+						g.go_state(Game.St.END)
+						g.fx.emit("sfx", {"k": "lose"})
+						return
+					rs.coins -= amt
+					g.fx.emit("pop", {"sq": -1, "text": "%s -%d" % [T.s("tribute"), amt]})
 				rs.lose()
 				g.gamble.begin()
 		Game.St.GAMBLE:
@@ -93,10 +103,11 @@ func press(id: String) -> void:
 		Game.St.SHOP:
 			g.shop.press(id)
 		Game.St.END:
-			if id == "new_hard":
+			if id == "new_hard" and not g.broke:
 				start_hard(rs.snapshot() if not rs.hard else Save.get_carry())
 				g.gamble.begin()
 			elif id == "new_normal":
+				g.broke = false
 				g.run = RunState.new(g.rng.randi())
 				g.gamble.begin()
 

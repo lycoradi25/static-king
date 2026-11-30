@@ -75,8 +75,8 @@ func view_xf(v: String) -> Transform3D:
 			t.origin = Vector3(0.0, 1.3, -0.3)
 			return t.looking_at(Vector3(0.0, 1.2, 2.4), Vector3.UP)
 		"desk":
-			t.origin = Vector3(-0.35, 1.45, 0.05)
-			return t.looking_at(Vector3(-0.45, 0.76, -0.85), Vector3.UP)
+			t.origin = Vector3(-0.6, 1.5, 0.15)
+			return t.looking_at(Vector3(-0.6, 0.78, -0.75), Vector3.UP)
 	t.origin = Vector3(0.12, 1.38, 1.3)
 	return t.looking_at(Vector3(0.12, 1.1, -1.4), Vector3.UP)
 
@@ -206,9 +206,9 @@ func _build_desk() -> void:
 	_coin_root.position = Vector3(0.02, 0.76, -0.62)
 	add_child(_coin_root)
 	# 달력 (책상 왼쪽)
-	var cal := B3.box(self, Vector3(0.22, 0.26, 0.02), Vector3(-1.3, 0.9, -0.95), B3.mat(Color(0.92, 0.9, 0.84)), Vector3(-12, 18, 0))
+	var cal := B3.box(self, Vector3(0.22, 0.26, 0.02), Vector3(-1.2, 0.89, -0.62), B3.mat(Color(0.92, 0.9, 0.84)), Vector3(-15, 20, 0))
 	B3.box(cal, Vector3(0.22, 0.06, 0.021), Vector3(0, 0.1, 0.001), B3.mat(Color(0.75, 0.15, 0.12)))
-	_cal = B3.label(cal, "", Vector3(0, -0.02, 0.012), 0.05, Color(0.1, 0.08, 0.06))
+	_cal = B3.label(cal, "", Vector3(0, -0.03, 0.012), 0.028, Color(0.1, 0.08, 0.06))
 
 func _build_tv() -> void:
 	var body := B3.mat(Color(0.33, 0.24, 0.15), 0.6)
@@ -276,7 +276,11 @@ func _update_desk() -> void:
 			B3.cyl(_coin_root, 0.022, 0.006, Vector3(stack * 0.05, 0.003 + h * 0.0065, (stack % 2) * 0.02), gold, Vector3.ZERO, 16)
 		B3.label(_coin_root, "● %d" % coins, Vector3(0.07, 0.17, 0.0), 0.035, Color(1.0, 0.85, 0.45))
 	if run != null:
-		_cal.text = (T.s("cal_day") % run.games)
+		var d := run.games
+		var sh := Tribute.short(d, run.coins)
+		var tail := T.s("cal_short") % sh if sh > 0 else (T.s("cal_tonight") if Tribute.days_left(d) == 0 else T.s("cal_left") % Tribute.days_left(d))
+		_cal.text = T.s("cal_week") % [Tribute.week_of(d), Tribute.day_in_week(d), Tribute.this_week(d), tail]
+		_cal.modulate = Color(0.75, 0.1, 0.08) if sh > 0 else Color(0.1, 0.08, 0.06)
 	_note.text = note
 
 func _update_stickers(dt: float) -> void:

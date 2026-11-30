@@ -51,6 +51,7 @@ var lost_codes: Array = []   # 이번 판 잡힌 내 기물 → 다음 날 핀�
 var trophies := 0            # 이번 판 잡은 기계 기물 (폰 빼고) → 다음 날 공 +1
 var last_moves := 0          # 지난 판 버틴 수 → 다음 날 레버
 var resign_extra := 0        # 빨리 기권 → 장애물 +1
+var broke := false           # 상납금을 못 내서 끝남 (END 화면)
 var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
 var shop_tab := "charm"      # (예전 상점 칸, 시험 호환)
 var eval_hist: Array = []    # 이번 판 평가 흐름 (주식 시세판)
