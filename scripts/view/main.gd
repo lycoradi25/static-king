@@ -1,15 +1,15 @@
 extends Node2D
-## 시작점: 방 (Room) + TV 화면 (SubViewport 속 TvScreen) + 흐름 (Game) + 효과음 (Sfx) 을 잇는다.
+## 시작점: 3D 방 (Room3D, 14차) + TV 화면 (SubViewport 속 TvScreen) + 흐름 (Game) + 효과음 (Sfx) 을 잇는다.
+## 시선: --view=front|tv|machine|back|desk · 기계: --scene=gamble --pulls=2 (당기고 손 기물을 놓음) --balls=1 (공 다 굴림) --ballt=0.6 (떨어지는 중)
 ## 시험용 실행 인자 (디버그 빌드만): -- --shot=out/a.png --wait=3 --scene=play|shop|result|intro|boot|gamble
 ##   --buy=n_nrider@g1 (산 것) · --army=g1:forkrider,e2:mortar (칸에 바로) · --select=g1 · --moves=e2e4,...
 ##   --fuse=fuse_nuke@e2:d2,f2 (합체 고르는 중) · --hover=x,y (마우스 자리) · --drag=g1:f3 (끌어서 두기)
 
-var room: Room
+var room: Room3D
 var vp: SubViewport
 var screen: TvScreen
 var game: Game
 var sfx: Sfx
-var dust: CPUParticles2D
 var _args := {}
 
 func _ready() -> void:
@@ -20,10 +20,8 @@ func _ready() -> void:
 		T.lang = 1
 	if _args.has("lang"):
 		T.lang = int(_args["lang"])
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	room = Room.new()
-	layer.add_child(room)
+	room = Room3D.new()
+	add_child(room)
 	vp = SubViewport.new()
 	vp.size = Vector2i(TvScreen.W, TvScreen.H)
 	vp.transparent_bg = false
@@ -33,12 +31,12 @@ func _ready() -> void:
 	screen = TvScreen.new()
 	vp.add_child(screen)
 	room.setup(vp)
-	_make_dust(layer)
 	sfx = Sfx.new()
 	add_child(sfx)
 	game = Game.new()
 	add_child(game)
 	screen.game = game
+	room.game = game
 	game.fx.connect(_on_fx)
 	if OS.is_debug_build() and _args.has("shot"):
 		_shot_flow()
@@ -47,24 +45,6 @@ func _process(_dt: float) -> void:
 	room.coins = game.run.coins
 	room.run = game.run
 	room.note = ("기계를 이겨라\n도전 %d" if T.lang == 0 else "BEAT IT\nTRY %d") % game.run.games
-
-func _make_dust(layer: CanvasLayer) -> void:
-	dust = CPUParticles2D.new()
-	dust.amount = 70
-	dust.lifetime = 9.0
-	dust.preprocess = 9.0
-	dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	dust.emission_rect_extents = Vector2(700, 400)
-	dust.position = Vector2(640, 360)
-	dust.direction = Vector2(0.3, -1)
-	dust.spread = 60.0
-	dust.gravity = Vector2(0, 2)
-	dust.initial_velocity_min = 3.0
-	dust.initial_velocity_max = 10.0
-	dust.scale_amount_min = 1.0
-	dust.scale_amount_max = 2.5
-	dust.color = Color(1.0, 0.9, 0.7, 0.10)
-	layer.add_child(dust)
 
 func _on_fx(kind: String, d: Dictionary) -> void:
 	match kind:
@@ -75,11 +55,17 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 		"channel":
 			# CH 손잡이가 돌아감 + 지지직 (13차: TV 하나 + 채널)
 			room.channel = int(d.get("ch", 1))
+			# 상점 · 대국은 TV 를 봄
+			if room.channel >= 2:
+				room.go("tv")
 			room.noise = maxf(room.noise, 1.0)
 			sfx.play("static")
 		"lever":
 			room.shake = maxf(room.shake, 3.0)
+			room.machine._lever_t = 0.0
 			sfx.play("static")
+		"view":
+			room.go(str(d.get("to", "front")))
 		"pop":
 			var dl: float = d.get("delay", 0.0)
 			if dl > 0.0:
@@ -243,36 +229,40 @@ func _shot_flow() -> void:
 			game.earned = int(_args["earned"])
 			game.run.coins += game.earned
 		if scene == "gamble":
-			# --scene=gamble --place=g1:e5 --bet=file@e4 --stakes=3 --roll=0.8 (굴린 뒤 몇 초) · --rolls=2 (미리 굴린 판)
+			# --scene=gamble --pulls=2 --balls=1 --ballt=0.6
 			game.gamble.begin(false)
 			room.noise = 0.0
 			screen.pops.clear()
-			for pair in str(_args.get("place", "")).split(",", false):
-				var pb := pair.split(":")
-				game.gamble.click(Board.name_to_sq(pb[0]))
-				game.gamble.click(Board.name_to_sq(pb[1]))
-			if _args.has("stakes"):
-				game.press("gstake:" + str(_args["stakes"]))
-			if _args.has("bet"):
-				var bb := str(_args["bet"]).split("@")
-				game.press("gbet:" + bb[0])
-				if bb.size() > 1:
-					game.gamble.click(Board.name_to_sq(bb[1]))
-			for k in int(_args.get("rolls", 0)):
-				game.press("groll")
-				game.gamble.finish()
-			if _args.has("roll"):
-				game.press("groll")
-				game.gamble.spin_t = float(_args["roll"])
-				if game.gamble.spin_t >= game.gamble.spin_len():
-					game.gamble.finish()
-			if _args.has("gsel"):
-				game.gamble.click(Board.name_to_sq(_args["gsel"]))
+			var pf := game.gamble
+			for k in int(_args.get("pulls", 0)):
+				pf.pull()
+				pf.reel_t = 9.0
+				var spots := [Board.name_to_sq("c6"), Board.name_to_sq("e5"), Board.name_to_sq("d3"), Board.name_to_sq("f6"), Board.name_to_sq("b4"), Board.name_to_sq("g3"), Board.name_to_sq("d7"), Board.name_to_sq("e2"), Board.name_to_sq("c4"), Board.name_to_sq("f4"), Board.name_to_sq("a5"), Board.name_to_sq("h5"), Board.name_to_sq("b6"), Board.name_to_sq("g7"), Board.name_to_sq("e7")]
+				for sq in spots:
+					if pf.tray.is_empty():
+						break
+					if pf.pb.can_place(sq) and not pf.pb.pieces.has(sq):
+						pf.place_from_tray(0, sq)
+			if _args.has("tray"):
+				pf.tray.append({"code": "n", "gold": true})
+				pf.tray.append({"code": "p", "gold": false})
+			for k in int(_args.get("balls", 0)):
+				pf.drop(2.5 + k * 1.3)
+				pf.finish()
+			if _args.has("ballt"):
+				pf.drop(3.6)
+				pf.ball["t"] = float(_args["ballt"])
+			if _args.has("reelt"):
+				pf.pull()
+				pf.reel_t = float(_args["reelt"])
 			room.noise = 0.0
 		match scene:
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
 			"intro": game.start_stage()
 			"end": game.go_state(Game.St.END)
+	if _args.has("view"):
+		room.view = str(_args["view"])
+		room._blend = 1.0
 	await get_tree().create_timer(float(_args.get("wait", 1.5))).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()

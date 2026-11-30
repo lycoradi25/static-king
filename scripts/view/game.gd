@@ -46,7 +46,11 @@ var menu: MenuFlow           # 버튼 · 단축키 · 이어 하기 (menu_flow.g
 var cheat: CheatFlow         # 판 중 사기 (cheat_flow.gd)
 var machine: MachineFlow     # 엔진 일 · 기계 수 (machine_flow.gd)
 var mission: MissionFlow     # 대국 내기 (mission_flow.gd)
-var gamble: GambleFlow       # CH 1 도박 = 체스판 룰렛 (gamble_flow.gd, 13차)
+var gamble: PinballFlow      # 아침 = 오른쪽 기계 (777 · 핀볼, pinball_flow.gd, 14차)
+var lost_codes: Array = []   # 이번 판 잡힌 내 기물 → 다음 날 핀볼 장애물
+var trophies := 0            # 이번 판 잡은 기계 기물 (폰 빼고) → 다음 날 공 +1
+var last_moves := 0          # 지난 판 버틴 수 → 다음 날 레버
+var resign_extra := 0        # 빨리 기권 → 장애물 +1
 var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
 var shop_tab := "charm"      # (예전 상점 칸, 시험 호환)
 var eval_hist: Array = []    # 이번 판 평가 흐름 (주식 시세판)
@@ -69,7 +73,7 @@ func _ready() -> void:
 	cheat = CheatFlow.new(self)
 	machine = MachineFlow.new(self)
 	mission = MissionFlow.new(self)
-	gamble = GambleFlow.new(self)
+	gamble = PinballFlow.new(self)
 	has_carry = not Save.get_carry().is_empty()
 	engine = FishEngine.new()
 	add_child(engine)
@@ -130,6 +134,9 @@ func start_stage() -> void:
 	targets.clear()
 	last_move = ""
 	moves_used = 0
+	lost_codes.clear()
+	trophies = 0
+	resign_extra = 0
 	earned = 0
 	caps_n = 0
 	broken.clear()
@@ -293,6 +300,17 @@ func _after_move(mine: bool) -> void:
 func _finish(white_won: bool, reason: String) -> void:
 	result_win = white_won
 	result_reason = reason
+	last_moves = moves_used
+	# 빨리 기권 (15수 전) = 항복의 대가: 남은 기물 중 가장 비싼 것도 장애물로 (💡)
+	if reason == "resigned" and moves_used < 15:
+		resign_extra = 1
+		var best := ""
+		for i in 64:
+			var p := board.sq[i]
+			if p != "" and Board.is_white(p) and p != "K" and (best == "" or Pieces.value(p) > Pieces.value(best)):
+				best = p
+		if best != "":
+			lost_codes.append(best.to_lower())
 	bonus = {}
 	# 미션 끝 (판 끝 · 버티기 성공, 남은 줄 실패 · 저주 벌금) → 지면 잃는 돈 · 위로금
 	mission.on_end(white_won, reason)

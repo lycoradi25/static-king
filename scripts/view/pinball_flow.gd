@@ -1,0 +1,308 @@
+class_name PinballFlow
+extends RefCounted
+## 아침 = 오른쪽 기계 (14차, docs/핀볼_설계.md): 레버 (777) → 나온 내 기물을 핀볼판에 직접 놓음 → 공 떨어뜨리기 (돈).
+## 하루 = 기계 (여기) → 상점 → 대국. 규칙 = rules/pinball.gd · rules/slot.gd. 여기는 순서 · 돈 · 연출 신호만.
+## (11-30 사용자 "플레이어 기물은 직접 드래그나 클릭 두번으로 배치" · "장애물은 막기만 … 랜덤배치")
+## Game 은 예전 이름 그대로 g.gamble 로 부름 (St.GAMBLE = 기계 시간).
+
+const REEL_T := 1.3          # 릴이 다 멈추는 시간 (연출)
+
+var g: Game
+var pb: Pinball
+var rng := RandomNumberGenerator.new()
+var syms: Array = []
+var reels: Array = []        # 마지막 당긴 그림 3개
+var judge := {}              # 마지막 맞춤 판정
+var reel_t := 9.0            # 당긴 뒤 시간 (연출)
+var pulls := 0               # 오늘 당긴 수
+var free_left := 2           # 남은 공짜 레버
+var paid := 0                # 오늘 돈 내고 당긴 수
+var tray: Array = []         # 손에 든 기물 [{"code", "gold"}] (아직 판에 안 놓음)
+var sel_tray := -1           # 고른 손 기물
+var sel_sq := -1             # 옮기려고 고른 판 위 기물
+var balls_left := 3
+var balls_total := 3
+var started := false         # 첫 공을 떨어뜨림 → 레버 · 놓기 끝
+var ball := {}               # 떨어지는 공: {"res", "t", "paid": 돈 준 부딪힘 수, "x"}
+var shown := {}              # 화면에 보이는 판 기물 (공이 지나가며 깨지는 것까지)
+var day_won := 0
+var last_x := 4.0            # 마지막 발사 자리
+var hit_log: Array = []      # 방금 부딪힌 것 (화면 연출이 꺼내 감) [{"sq", "coins", "broke", "pos"}]
+var note := ""               # 기계 전광판 한 줄 (맞춤 · 잭팟 …)
+
+func _init(game: Game) -> void:
+	g = game
+
+static func n(sec: String, key: String, def: float) -> float:
+	return Pinball.num(sec, key, def)
+
+## 하루 시작 (fresh = false 면 이어 하기)
+func begin(_fresh: bool = true) -> void:
+	var rs := g.run
+	rng.seed = rs.rng.randi()
+	pb = Pinball.new(rng.randi())
+	syms = Slot.symbols(rs, rs.stacks.get("odds", {}), float(rs.stacks.get("stars", 0)))
+	reels = []
+	judge = {}
+	reel_t = 9.0
+	pulls = 0
+	paid = 0
+	tray.clear()
+	sel_tray = -1
+	sel_sq = -1
+	started = false
+	ball = {}
+	day_won = 0
+	hit_log.clear()
+	note = ""
+	# 레버: 공짜 2 + 어제 대국 버티기 (20 · 40수)
+	free_left = int(n("day", "free_levers", 2))
+	for m in Pinball.num_s("day", "survive", "20,40").split(","):
+		if g.last_moves >= int(m):
+			free_left += 1
+	free_left = mini(free_left, int(n("day", "max_levers", 5)))
+	# 공: 3 + 어제 잡은 기계 기물 (폰 빼고) 트로피
+	balls_total = int(n("day", "balls", 3)) + mini(g.trophies, int(n("day", "trophy_max", 5)))
+	balls_left = balls_total
+	# 기계 구멍 · 잡혀 간 내 기물 (장애물)
+	pb.dig_holes(hole_count())
+	var lost := g.lost_codes.duplicate()
+	lost.sort_custom(func(a: String, b: String) -> bool: return Pieces.value(a) + Pieces.tier(a) > Pieces.value(b) + Pieces.tier(b))
+	pb.scatter_obstacles(lost.slice(0, int(n("day", "obstacles", 3)) + g.resign_extra))
+	shown = pb.pieces.duplicate(true)
+	g.board = Board.from_fen("8/8/8/8/8/8/8/8 w - - 0 1")
+	g.last_move = ""
+	g.selected = -1
+	g.inspect = -1
+	g.targets.clear()
+	g.go_state(Game.St.GAMBLE)
+	g.say("gamble")
+	g.fx.emit("view", {"to": "machine"})
+	g.menu.save_run("gamble")
+
+## 기계 구멍 수: 기계 강화 수 + 3판마다 하나 (최대 4)
+func hole_count() -> int:
+	var k := 0
+	for i in g.run.enemy:
+		if Pieces.tier(str(g.run.enemy[i])) > 0:
+			k += 1
+	k += maxi(0, g.run.games - 1) / 3
+	return mini(k, int(n("day", "holes_max", 4)))
+
+func max_levers() -> int:
+	return int(n("day", "max_levers", 5))
+
+func lever_price() -> int:
+	return 0 if free_left > 0 else Slot.lever_price(paid)
+
+func can_pull() -> bool:
+	return not started and pulls < max_levers() and reel_t >= REEL_T and (free_left > 0 or g.run.coins >= lever_price())
+
+## 레버 당기기 → 나온 내 기물 3개가 손에 들어옴
+func pull() -> bool:
+	if not can_pull():
+		return false
+	var rs := g.run
+	if free_left > 0:
+		free_left -= 1
+	else:
+		rs.coins -= Slot.lever_price(paid)
+		paid += 1
+	pulls += 1
+	rs.stacks["jackpot"] = int(rs.stacks.get("jackpot", n("slot", "jackpot_start", 10))) + 1
+	reels = Slot.pull(syms, rng)
+	judge = Slot.judge(reels)
+	reel_t = 0.0
+	note = ""
+	for k in 3:
+		var s: Dictionary = reels[k]
+		if s["id"] == Slot.QUEEN or s["id"] == Slot.STAR:
+			continue
+		tray.append({"code": str(s["code"]), "gold": k in judge["gold"]})
+	var tl: String = judge["triple"]
+	if bool(judge["jackpot"]):
+		var jp := int(rs.stacks["jackpot"])
+		rs.add(jp)
+		day_won += jp
+		rs.stacks["jackpot"] = int(n("slot", "jackpot_start", 10))
+		note = "JACKPOT +%d" % jp
+		g.fx.emit("sfx", {"k": "win", "delay": REEL_T})
+	elif tl != "":
+		pb.flags[tl] = true
+		if tl == "n":
+			balls_left += 1
+			balls_total += 1
+		note = T.s("pin_triple_" + tl)
+		g.fx.emit("sfx", {"k": "charm", "delay": REEL_T})
+	elif not judge["gold"].is_empty():
+		note = T.s("pin_pair")
+		g.fx.emit("sfx", {"k": "coin", "delay": REEL_T})
+	var qn := int(judge["queens"])
+	if qn > 0:
+		if pb.holes.size() < int(n("day", "holes_max", 4)):
+			pb.dig_holes(1)
+		if qn >= 3:
+			balls_left = maxi(1, balls_left - 1)
+			balls_total = maxi(1, balls_total - 1)
+		note = T.s("pin_queen3") if qn >= 3 else T.s("pin_queen")
+		g.fx.emit("sfx", {"k": "lose" if qn >= 3 else "static", "delay": REEL_T})
+	g.fx.emit("lever", {})
+	return true
+
+## 판 칸을 누름 (TV 판 · 기계 판 둘 다)
+func click(i: int) -> void:
+	if i < 0 or started:
+		return
+	if sel_tray >= 0:
+		place_from_tray(sel_tray, i)
+		return
+	var mine := pb.pieces.has(i) and not bool(pb.pieces[i]["obst"])
+	if sel_sq >= 0:
+		if i != sel_sq and pb.can_place(i):
+			var a: Dictionary = pb.pieces[sel_sq]
+			if mine:
+				pb.pieces[sel_sq] = pb.pieces[i]
+			else:
+				pb.pieces.erase(sel_sq)
+			pb.pieces[i] = a
+			g.fx.emit("sfx", {"k": "move"})
+		sel_sq = -1
+		shown = pb.pieces.duplicate(true)
+		return
+	if mine:
+		sel_sq = i
+		g.fx.emit("sfx", {"k": "click"})
+
+func click_tray(k: int) -> void:
+	if started:
+		return
+	if sel_sq >= 0:
+		# 판 위 기물을 손으로 되돌림
+		var pc: Dictionary = pb.pieces[sel_sq]
+		tray.append({"code": pc["code"], "gold": pc["gold"]})
+		pb.pieces.erase(sel_sq)
+		sel_sq = -1
+		shown = pb.pieces.duplicate(true)
+		return
+	if k < 0 or k >= tray.size():
+		sel_tray = -1
+		return
+	sel_tray = -1 if sel_tray == k else k
+	g.fx.emit("sfx", {"k": "click"})
+
+## 손 기물 k 를 칸 i 에 (끌어 놓기 · 두 번 누르기). 내 기물이 있던 칸이면 그 기물은 손으로
+func place_from_tray(k: int, i: int) -> bool:
+	sel_tray = -1
+	if started or k < 0 or k >= tray.size() or not pb.can_place(i):
+		return false
+	var t: Dictionary = tray[k]
+	tray.remove_at(k)
+	if pb.pieces.has(i):
+		tray.append({"code": pb.pieces[i]["code"], "gold": pb.pieces[i]["gold"]})
+	pb.place(i, t["code"], t["gold"])
+	shown = pb.pieces.duplicate(true)
+	g.fx.emit("sfx", {"k": "move"})
+	return true
+
+func spinning() -> bool:
+	return not ball.is_empty()
+
+func can_drop() -> bool:
+	return balls_left > 0 and ball.is_empty() and reel_t >= REEL_T
+
+## x = 판 위 발사 자리 (0 ~ 8)
+func drop(x: float) -> bool:
+	if not can_drop():
+		return false
+	started = true
+	sel_tray = -1
+	sel_sq = -1
+	tray.clear()
+	last_x = x
+	balls_left -= 1
+	shown = pb.pieces.duplicate(true)
+	ball = {"res": pb.drop(x), "t": 0.0, "paid": 0, "x": x}
+	g.fx.emit("sfx", {"k": "click"})
+	return true
+
+func tick(dt: float) -> void:
+	reel_t += dt
+	if ball.is_empty():
+		return
+	ball["t"] = float(ball["t"]) + dt
+	var res: Dictionary = ball["res"]
+	var hs: Array = res["hits"]
+	while int(ball["paid"]) < hs.size() and float(hs[int(ball["paid"])]["t"]) <= float(ball["t"]):
+		_pay(hs[int(ball["paid"])])
+		ball["paid"] = int(ball["paid"]) + 1
+	if float(ball["t"]) >= float(res["time"]) + 0.3:
+		_end_ball()
+
+## 연출 넘기기 (스페이스 · 시험)
+func finish() -> void:
+	if ball.is_empty():
+		return
+	tick(999.0)
+
+func _pay(h: Dictionary) -> void:
+	var c := int(h["coins"])
+	if c > 0:
+		g.run.add(c)
+		day_won += c
+		g.fx.emit("sfx", {"k": "coin"})
+	if bool(h["broke"]):
+		shown.erase(int(h["sq"]))
+		g.fx.emit("sfx", {"k": "capture"})
+	hit_log.append(h)
+
+func _end_ball() -> void:
+	var res: Dictionary = ball["res"]
+	ball = {}
+	shown = pb.pieces.duplicate(true)
+	if res["end"] == "hole":
+		g.fx.emit("sfx", {"k": "lose"})
+		g.fx.emit("shake", {"amt": 4.0})
+	if balls_left <= 0:
+		g.menu.save_run("gamble")
+
+func done() -> bool:
+	return balls_left <= 0 and ball.is_empty()
+
+func can_roll() -> bool:
+	return false
+
+## 스페이스: 레버 → 공 → 상점
+func key_next() -> void:
+	if spinning():
+		finish()
+	elif not started and tray.is_empty() and can_pull() and pb.pieces.size() - _obst_n() < 3 * pulls + 1 and pulls == 0:
+		pull()
+	elif can_drop():
+		drop(last_x)
+	elif done():
+		press("continue")
+
+func _obst_n() -> int:
+	var k := 0
+	for i in pb.pieces:
+		if bool(pb.pieces[i]["obst"]):
+			k += 1
+	return k
+
+func press(id: String) -> void:
+	match id:
+		"pull": pull()
+		"drop": drop(last_x)
+		"continue":
+			finish()
+			g.shop.open()
+		_:
+			if id.begins_with("tray:"):
+				click_tray(int(id.substr(5)))
+
+func back() -> bool:
+	if sel_tray >= 0 or sel_sq >= 0:
+		sel_tray = -1
+		sel_sq = -1
+		return true
+	return false

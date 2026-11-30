@@ -141,10 +141,7 @@ func key_next() -> void:
 				g.powers.show(Monsters.on_start(g.board), 1)
 		Game.St.RESULT: press("next")
 		Game.St.GAMBLE:
-			if g.gamble.can_roll():
-				press("groll")
-			elif not g.gamble.spinning():
-				press("continue")
+			g.gamble.key_next()
 		Game.St.SHOP:
 			if g.fuse.is_empty():
 				press("continue")

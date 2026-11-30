@@ -236,71 +236,85 @@ func _run_state() -> void:
 	check("보통 모드: 기계 그대로", RunState.new(4).start_fen() == RunState.START)
 	check("기물까지 가는 길", RunState.new(1).path_to("guard") == ["p", "bero", "guard"], str(RunState.new(1).path_to("guard")))
 
-	# 체스판 룰렛 (13차)
-	var rl := RunState.new(3)
-	var rb := Roulette.board_of(rl)
-	var blk := 0
-	for i in 64:
-		if rb.sq[i] != "" and not Board.is_white(rb.sq[i]):
-			blk += 1
-	check("룰렛 판: 내 기물만", blk == 0 and rb.sq[Board.name_to_sq("e1")] == "K")
-	var ra := RunState.new(11)
-	var rc := RunState.new(11)
-	var ba := Roulette.drop(ra, rb, {})
-	var bc := Roulette.drop(rc, rb, {})
-	check("룰렛: 같은 시드 = 같은 공", ba["path"] == bc["path"] and ba["end"] == bc["end"])
+	# 핀볼 (14차): 결정적 · 돈 · 부서짐 · 구멍 · 장애물
+	var pa := Pinball.new(11)
+	var pc2 := Pinball.new(11)
+	for pp in [pa, pc2]:
+		pp.place(Board.name_to_sq("d5"), "n")
+		pp.place(Board.name_to_sq("e4"), "b")
+		pp.place(Board.name_to_sq("c3"), "r")
+		pp.place(Board.name_to_sq("e6"), "p")
+	var da := pa.drop(3.9)
+	var dc := pc2.drop(3.9)
+	check("핀볼: 같은 시드 = 같은 길", da["path"] == dc["path"] and da["coins"] == dc["coins"] and da["end"] == dc["end"])
+	var pe := Pinball.new(2)
 	var ends_ok := true
-	var stops := {}
-	for t in 300:
-		var bl := Roulette.drop(rl, rb, {})
-		if int(bl["end"]) < 0 or int(bl["end"]) > 63:
+	for t in 60:
+		var r := pe.drop(0.3 + (t % 30) * 0.25)
+		if r["end"] != "drain":
 			ends_ok = false
-		for e in bl["ev"]:
-			stops[str(e[1])] = true
-	check("룰렛: 300 공 모두 판 안에 멈춤 (함정 없음)", ends_ok)
-	check("룰렛: 폰 돈 · 킹 · 퀸 · 룩을 만남", stops.has("coin") and stops.has("king") and stops.has("queen") and stops.has("roll"), str(stops.keys()))
-	# 함정: 한 줄을 다 막으면 공이 먹힘 · 해독제는 한 번 막음
-	var tr: Array = []
-	for fi in 8:
-		tr.append(fi + 7 * 8)
-	var te := Board.from_fen("8/8/8/8/8/8/8/4K3 w - - 0 1")
-	var eaten := 0
-	for t in 50:
-		if int(Roulette.drop(rl, te, {}, tr)["end"]) == -1:
-			eaten += 1
-	check("함정: 8줄을 다 막으면 공이 다 먹힘", eaten == 50, str(eaten))
-	rl.charms.assign(["antidote"])
-	var used := {}
-	var ad := Roulette.drop(rl, te, used, tr)
-	check("해독제: 판마다 첫 함정은 지나감", used.has("antidote") and int(ad["end"]) != -1, str(ad))
-	rl.charms.assign([])
-	# 함정 수: 판이 갈수록 · 기계 강화 · 저주
-	var tc := RunState.new(1)
-	check("함정: 첫날 0", Roulette.trap_count(tc) == 0)
-	tc.games = 7
-	check("함정: 7판째 2", Roulette.trap_count(tc) == 2, str(Roulette.trap_count(tc)))
-	tc.set_hard(2)
-	check("함정: 기계 강화 2개 → +2", Roulette.trap_count(tc) == 4, str(Roulette.trap_count(tc)))
-	tc.charms.assign(["cursed_dice"])
-	check("저주받은 주사위: 공 +2 · 함정 +2", Roulette.balls(tc) == 5 and Roulette.trap_count(tc) == 6)
-	var tps := Roulette.place_traps(tc, rb, 6)
-	var tp_ok := tps.size() == 6
-	for i in tps:
-		if rb.sq[i] != "" or i / 8 > 6:
-			tp_ok = false
-	check("함정 자리: 빈 칸 · 7줄 아래", tp_ok, str(tps))
-	# 내기 · 배당
-	check("내기 판단", Roulette.matches("dark", 0, 0) and Roulette.matches("light", 0, 1) and Roulette.matches("file", Board.name_to_sq("e2"), Board.name_to_sq("e7")) and Roulette.matches("corner", 0, 63) and not Roulette.matches("far", 0, 10))
-	var q2 := {"path": [], "end": 0, "mul": 2, "coins": 0, "ev": []}
-	var q1 := {"path": [], "end": 2, "mul": 1, "coins": 0, "ev": []}
-	var nn := {"path": [], "end": 1, "mul": 1, "coins": 0, "ev": []}
-	check("넓은 내기: 과반이면 판돈 × 2 × 퀸", int(Roulette.settle(rl, "dark", -1, 3, [q2, q1, nn])["win"]) == 12)
-	check("넓은 내기: 과반 못 넘으면 0", int(Roulette.settle(rl, "dark", -1, 3, [q2, nn, nn])["win"]) == 0)
-	check("좁은 내기: 공마다 (a열 = 3 × 퀸 2 + 3)", int(Roulette.settle(rl, "file", 0, 1, [q2, q1, nn])["win"]) == 6 + 0 and int(Roulette.settle(rl, "square", 0, 1, [q2, q1, nn])["win"]) == 12)
-	rl.charms.assign(["frame", "bullseye"])
-	check("금 테 + 과녁: 칸 배당 12 + 12", Roulette.pay_of(rl, "square") == 24)
-	rl.charms.assign([])
-	check("오늘 목표: 첫날 15 · 갈수록 큼", Roulette.target(RunState.new(1)) == 15 and Roulette.target(tc) > 15)
+	check("핀볼: 빈 판 공 60개 모두 바닥으로", ends_ok)
+	# 공 바로 아래 기물: 부딪히면 돈, 버팀이 줄고 다 되면 깨짐
+	var ph := Pinball.new(3)
+	ph.place(Board.name_to_sq("d6"), "r")
+	var hp0: int = ph.pieces[Board.name_to_sq("d6")]["hp"]
+	var dh := ph.drop(3.5)
+	check("핀볼: 룩 아래로 떨어뜨리면 부딪힘 · 돈 5 이상", dh["hits"].size() >= 1 and int(dh["coins"]) >= 5, str(dh["coins"]))
+	check("핀볼: 부딪히면 버팀이 줆", not ph.pieces.has(Board.name_to_sq("d6")) or int(ph.pieces[Board.name_to_sq("d6")]["hp"]) < hp0)
+	check("핀볼: 버팀 = 갈래 + 강화 단계 (폰 3 · 룩 5 · 창병 4)", ph.hp_of("p") == 3 and ph.hp_of("r") == 5 and ph.hp_of("lance") == 3 + Pieces.tier("lance"))
+	var pbk := Pinball.new(4)
+	pbk.place(Board.name_to_sq("d6"), "p")
+	var broke := false
+	for t in 12:
+		for h in pbk.drop(3.5)["hits"]:
+			if bool(h["broke"]):
+				broke = true
+	check("핀볼: 폰은 몇 번 맞으면 깨짐", broke and not pbk.pieces.has(Board.name_to_sq("d6")))
+	# 장애물: 막기만 (돈 0 · 안 깨짐)
+	var po := Pinball.new(5)
+	po.place_obstacle(Board.name_to_sq("d6"), "q")
+	var od := po.drop(3.5)
+	check("장애물: 부딪혀도 돈 0 · 안 깨짐", od["hits"].is_empty() and int(od["coins"]) == 0 and po.pieces.has(Board.name_to_sq("d6")))
+	check("장애물 칸에는 못 놓음", not po.place(Board.name_to_sq("d6"), "p"))
+	# 구멍: 공 바로 아래면 빠짐
+	var pho := Pinball.new(6)
+	pho.holes.append(Board.name_to_sq("d4"))
+	var hd2 := pho.drop(3.5)
+	check("구멍: 공이 빠짐", hd2["end"] == "hole", str(hd2["end"]))
+	check("구멍 칸에는 못 놓음", not pho.place(Board.name_to_sq("d4"), "p"))
+	var pdig := Pinball.new(7)
+	pdig.dig_holes(4)
+	check("구멍 4개 · 1 줄에는 안 팜", pdig.holes.size() == 4 and pdig.holes.all(func(i: int) -> bool: return i >= 8))
+	# 777 슬롯
+	var sl := RunState.new(3)
+	var syms := Slot.symbols(sl)
+	check("릴 = 내 군대 16개 + 기계 퀸", syms.size() == 17 and syms.any(func(x: Dictionary) -> bool: return x["code"] == "k"), str(syms.size()))
+	var nn := {"id": "1", "code": "n", "look": "n"}
+	var cen := {"id": "6", "code": "centaur", "look": Pieces.look("centaur")}
+	var pw := {"id": "8", "code": "p", "look": "p"}
+	var qq := {"id": "Q", "code": "q", "look": "Q"}
+	var st := {"id": "S", "code": "", "look": "S"}
+	var j3 := Slot.judge([nn, nn, cen])
+	check("나이트 · 나이트 · 켄타우로스 = 나이트 셋 · 가장 높은 기물", j3["triple"] == "n" and j3["best"] == "centaur", str(j3))
+	var j2 := Slot.judge([nn, pw, nn])
+	check("두 개 맞춤 = 그 두 릴이 황금", j2["triple"] == "" and j2["gold"] == [0, 2])
+	check("★ 은 아무 갈래", Slot.judge([nn, st, nn])["triple"] == "n")
+	check("♛ 하나라도 = 꽝", Slot.judge([nn, nn, qq])["queens"] == 1 and Slot.judge([nn, nn, qq])["triple"] == "")
+	check("킹 셋 = 잭팟", Slot.judge([{"id": "4", "code": "k", "look": "k"}, st, st])["jackpot"])
+	check("레버 값 3 → 6 → 12", Slot.lever_price(0) == 3 and Slot.lever_price(1) == 6 and Slot.lever_price(2) == 12)
+	var lr := RandomNumberGenerator.new()
+	lr.seed = 1
+	var lr2 := RandomNumberGenerator.new()
+	lr2.seed = 1
+	check("슬롯: 같은 시드 = 같은 릴", str(Slot.pull(syms, lr)) == str(Slot.pull(syms, lr2)))
+	var odds := {}
+	for k in syms:
+		if k["id"] != "Q" and k["look"] != "p":
+			odds[k["id"]] = 0.0
+	check("확률 조작: 뺀 기물은 릴에 없음", Slot.symbols(sl, odds).size() == 9, str(Slot.symbols(sl, odds).size()))
+	var later := RunState.new(3)
+	later.games = 9
+	check("기계 퀸은 판이 갈수록 커짐", Slot.queen_w(later) > Slot.queen_w(sl))
 	# 상점에 부적: 첫 상점엔 없고 두 번째부터 3개, 사면 값 오름 · 칸 3개 · 팔기
 	var sr := RunState.new(9)
 	sr.lose()

@@ -24,30 +24,39 @@ func _init() -> void:
 	check("기권: 한 번은 묻기만", g.state == Game.St.PLAY and g.resign_t >= 0.0)
 	g.press("resign")
 	check("기권: 두 번이면 짐", g.state == Game.St.RESULT)
-	check("대국에서는 돈이 안 바뀜", g.run.coins == 6, str(g.run.coins))
+	check("기권해도 돈은 그대로", g.run.coins == 6, str(g.run.coins))
 	g.press("next")
-	check("지면 → CH 1 도박 · 밑천 +6", g.state == Game.St.GAMBLE and g.run.coins == 12, "%d %d" % [g.state, g.run.coins])
-	var nb := 0
-	for i in 64:
-		if g.board.sq[i] != "" and not Board.is_white(g.board.sq[i]):
-			nb += 1
-	check("도박판 = 내 기물만", nb == 0)
-	# 자유 배치: e2 폰을 e5 로
-	g.click_square(Board.name_to_sq("e2"))
-	g.click_square(Board.name_to_sq("e5"))
-	check("도박: 기물 옮기기", g.board.sq[Board.name_to_sq("e5")] == "P" and g.board.sq[Board.name_to_sq("e2")] == "")
-	g.press("gbet:dark")
-	g.press("gstake:3")
-	check("도박: 굴릴 수 있음", g.gamble.can_roll())
-	g.press("groll")
-	check("도박: 판돈 3 냄 · 공 3개", g.run.coins == 9 and g.gamble.balls.size() == 3 and g.gamble.spinning(), str(g.run.coins))
-	g.gamble.tick(99.0)
-	check("도박: 연출 끝 → 돈 계산", not g.gamble.spinning() and not g.gamble.last.is_empty() and g.run.coins == 9 + int(g.gamble.last["gain"]))
-	g.gamble.day_won = 100
-	g.press("groll")
+	check("지면 → 아침 기계 (레버 2 · 공 3)", g.state == Game.St.GAMBLE and g.gamble.free_left == 2 and g.gamble.balls_left == 3, "%d %d %d" % [g.state, g.gamble.free_left, g.gamble.balls_left])
+	check("빨리 기권 = 가장 비싼 기물이 장애물", g.gamble.pb.pieces.values().any(func(p: Dictionary) -> bool: return bool(p["obst"])))
+	g.press("pull")
+	check("레버 → 공짜 하나 씀 · 릴 3개", g.gamble.free_left == 1 and g.gamble.reels.size() == 3 and g.run.coins == 6 + g.gamble.day_won)
+	g.gamble.tick(2.0)
+	# 손에 기물이 없으면 하나 넣어 둠 (♛ 만 나왔을 때)
+	if g.gamble.tray.is_empty():
+		g.gamble.tray.append({"code": "r", "gold": false})
+	var nt: int = g.gamble.tray.size()
+	g.gamble.click_tray(0)
+	var dsq := Board.name_to_sq("d6")
+	while not g.gamble.pb.can_place(dsq):
+		dsq -= 1
+	g.click_square(dsq)
+	check("손 기물 → 칸 누르기 = 놓기", g.gamble.tray.size() == nt - 1 and g.gamble.pb.pieces.has(dsq) and not bool(g.gamble.pb.pieces[dsq]["obst"]))
+	g.click_square(dsq)
+	var dsq2 := dsq - 8
+	while not g.gamble.pb.can_place(dsq2) or g.gamble.pb.pieces.has(dsq2):
+		dsq2 -= 1
+	g.click_square(dsq2)
+	check("놓은 기물 누르고 → 다른 칸 = 옮기기", g.gamble.pb.pieces.has(dsq2) and not g.gamble.pb.pieces.has(dsq))
+	var cp0 := g.run.coins
+	check("공 떨어뜨리기", g.gamble.drop(Pinball.center(dsq2).x) and g.gamble.spinning() and g.gamble.balls_left == 2)
+	check("공이 떨어진 뒤에는 레버 · 놓기 끝", not g.gamble.can_pull())
 	g.gamble.finish()
-	check("도박: 목표 채우면 부적 공짜", g.gamble.hit_target and g.run.free_charm)
-	g.run.free_charm = false
+	check("공이 끝나면 번 돈이 들어옴", not g.gamble.spinning() and g.run.coins >= cp0, "%d %d" % [g.run.coins, cp0])
+	g.gamble.key_next()
+	g.gamble.finish()
+	g.gamble.key_next()
+	g.gamble.finish()
+	check("공 3개 다 씀", g.gamble.done())
 	g.press("continue")
 	g.run.coins = 5
 	check("상점 열림 · 튜토리얼 = 폰 고르기", g.state == Game.St.SHOP and g.tut.step == "pick", g.tut.step)

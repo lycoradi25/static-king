@@ -265,7 +265,7 @@ func _draw_board() -> void:
 		var pos: Vector2 = sq_rect(a["from"]).position.lerp(sq_rect(a["to"]).position, t)
 		_piece(pos, b.sq[a["to"]] if b.sq[a["to"]] != "" else a["p"])
 	if game.state == Game.St.GAMBLE:
-		GambleView.board(self)
+		PinTv.board(self)
 	if dragging and drag_from >= 0 and b.sq[drag_from] != "":
 		_piece(hover - Vector2(SQ, SQ) * 0.5, b.sq[drag_from])
 
@@ -298,7 +298,7 @@ func _draw_eval() -> void:
 
 func _draw_side() -> void:
 	if game.state == Game.St.GAMBLE:
-		GambleView.side(self)
+		PinTv.side(self)
 	elif game.state == Game.St.SHOP:
 		SidePanel.shop(self)
 	else:
