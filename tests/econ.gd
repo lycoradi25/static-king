@@ -18,6 +18,7 @@ func _init() -> void:
 		if g.engine.available() and w.available():
 			break
 	g.tut.step = ""
+	g.menu.autosave = false
 	g.engine.think_ms = int(args.get("black_ms", 200))
 	w.think_ms = int(args.get("white_ms", 20))
 	var mode: String = args.get("white", "fish")
@@ -62,7 +63,7 @@ func _init() -> void:
 			var legal: Array[String] = []
 			for i in 64:
 				if g.board.sq[i] != "" and Board.is_white(g.board.sq[i]):
-					legal.append_array(g.my_moves(i))
+					legal.append_array(g.powers.my_moves(i))
 			if legal.is_empty():
 				if not g.bonus.is_empty():
 					g.press("skip")

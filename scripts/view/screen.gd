@@ -30,6 +30,10 @@ var hover := Vector2(-1, -1)
 var drag_from := -1           # 끌기 시작한 칸
 var drag_start := Vector2()
 var dragging := false
+const HOLD := 0.45            # 트리 기물을 이만큼 누르고 있으면 사기 (휴대폰 · 터치, 11-30)
+var hold_id := ""
+var hold_t := 0.0
+var hold_rect := Rect2()
 
 func _ready() -> void:
 	size = Vector2(W, H)
@@ -41,6 +45,12 @@ func _process(dt: float) -> void:
 	for p in pops:
 		p["t"] += dt
 	pops = pops.filter(func(p: Dictionary) -> bool: return p["t"] < 1.2)
+	if hold_id != "":
+		hold_t += dt
+		if hold_t >= HOLD:
+			var code := hold_id.substr(5)
+			hold_id = ""
+			game.press("buynode:" + code)
 	queue_redraw()
 
 func add_pop(sq_i: int, text: String) -> void:
@@ -69,6 +79,11 @@ func click(pos: Vector2, dbl := false) -> void:
 				game.press("buynode:" + id.substr(5))
 			elif not dbl or not id.begins_with("node:"):
 				game.press(id)
+				# 길게 누르기 = 사기 (터치에는 두 번 누르기가 어려움)
+				if id.begins_with("node:"):
+					hold_id = id
+					hold_t = 0.0
+					hold_rect = b[0]
 			return
 	if game.state == Game.St.BOOT or game.state == Game.St.RESULT:
 		game.press("any")
@@ -84,10 +99,13 @@ func click(pos: Vector2, dbl := false) -> void:
 
 func motion(pos: Vector2) -> void:
 	hover = pos
+	if hold_id != "" and not hold_rect.grow(4).has_point(pos):
+		hold_id = ""
 	if drag_from >= 0 and pos.distance_to(drag_start) > 6.0:
 		dragging = true
 
 func release(pos: Vector2) -> void:
+	hold_id = ""
 	if drag_from >= 0 and dragging:
 		var i := board_sq(pos)
 		if i >= 0 and i != drag_from and game.selected == drag_from:
@@ -138,6 +156,10 @@ func _draw() -> void:
 	for p in pops:
 		var a: float = 1.0 - p["t"] / 1.2
 		txt(p["pos"] + Vector2(-80, -10 - p["t"] * 40.0), p["text"], 16, Color(C_ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 160)
+	if hold_id != "" and hold_t > 0.1:
+		# 길게 누르는 중: 기물 아래 막대가 차오름
+		var hr := hold_rect
+		draw_rect(Rect2(hr.position.x, hr.end.y + 1, hr.size.x * minf(1.0, hold_t / HOLD), 3), C_ACCENT)
 	if flash > 0.0:
 		draw_rect(Rect2(0, 0, W, H), Color(1, 0.3, 0.25, flash * 0.25))
 	button(Rect2(W - 44, H - 26, 36, 18), T.s("lang"), "lang")
@@ -150,8 +172,15 @@ func _draw_boot() -> void:
 	var line := T.s("press") if eng_ok else (game.engine_note if game.engine_note != "" else T.s("warming"))
 	if fmod(t, 1.0) < 0.7 or not eng_ok:
 		txt(Vector2(0, 320), line, 11, C_ACCENT if eng_ok else C_DIM, HORIZONTAL_ALIGNMENT_CENTER, W)
+	var y := 350.0
+	if game.menu.can_resume() and (eng_ok or t > 8.0):
+		# 이어 하기 (11-30): 빈 곳 · 스페이스도 이어 하기
+		var gn := int((game.menu.saved.get("run", {}) as Dictionary).get("games", 1))
+		button(Rect2(W / 2 - 90, y, 180, 26), T.s("resume") % gn, "resume", true, 12)
+		button(Rect2(W / 2 - 60, y + 32, 120, 20), T.s("new_run"), "new_run")
+		y += 62
 	if game.hard_unlocked() and (eng_ok or t > 8.0):
-		button(Rect2(W / 2 - 80, 350, 160, 24), T.s("carry_on") if game.has_carry else T.s("new_hard"), "new_hard")
+		button(Rect2(W / 2 - 80, y, 160, 24), T.s("carry_on") if game.has_carry else T.s("new_hard"), "new_hard")
 	_draw_machine()
 
 ## 엔딩: 기계를 한 번 이기면 끝 → 하드 모드가 열림 (11-29 사용자)

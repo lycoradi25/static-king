@@ -7,7 +7,7 @@ var _cache := {}
 const RATE := 22050
 
 func _ready() -> void:
-	for i in 6:
+	for i in 10:
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -8.0
 		add_child(p)
@@ -35,6 +35,7 @@ func _make(kind: String) -> AudioStreamWAV:
 		"win": dur = 0.7
 		"lose": dur = 0.9
 		"check": dur = 0.22
+		"charm": dur = 0.26
 	var n := int(RATE * dur)
 	data.resize(n * 2)
 	var ph := 0.0
@@ -61,6 +62,10 @@ func _make(kind: String) -> AudioStreamWAV:
 				var notes := [523.0, 659.0, 784.0, 1046.0]
 				var f2: float = notes[min(int(t / 0.15), 3)]
 				v = signf(sin(TAU * f2 * t)) * 0.3 * env
+			"charm":
+				# 부적: 짧고 밝은 종 (기본음 + 5도 위 + 높은 반짝임)
+				var e2 := env * env * env
+				v = (sin(TAU * 1046.0 * t) * 0.45 + sin(TAU * 1568.0 * t) * 0.25 + signf(sin(TAU * 2093.0 * t)) * 0.08 * (1.0 if t < 0.03 else 0.0)) * e2
 			"lose":
 				ph += TAU * lerp(300.0, 40.0, t / dur) / RATE
 				v = (sin(ph) * 0.6 + rng.randf_range(-0.35, 0.35)) * env

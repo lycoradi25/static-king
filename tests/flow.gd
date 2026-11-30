@@ -1,5 +1,5 @@
 extends SceneTree
-## 화면 흐름 시험 (엔진 없이): 상점 두 번 누르기 = 사기 · 되돌리기 · ESC · 기권 두 번 · 저금 손해 · 위로금 · 튜토리얼 · 하드로 이어 가기
+## 화면 흐름 시험 (엔진 없이): 상점 두 번 누르기 = 사기 · 되돌리기 · ESC · 기권 두 번 · 저금 손해 · 위로금 · 튜토리얼 · 하드로 이어 가기 · 이어 하기
 ## 사용: godot --headless --path . -s res://tests/flow.gd
 
 var fails := 0
@@ -45,15 +45,34 @@ func _init() -> void:
 	g.go_state(Game.St.PLAY)
 	g.moves_used = 9
 	g.earned = 7
-	g._bank()
+	g.money.bank()
 	check("저금 없음 (9수)", g.banks == 0)
 	g.moves_used = 10
-	g._bank()
+	g.money.bank()
 	check("10수 = 저금 + 버팀 1", g.banks == 1 and g.banked == 8 and g.earned == 8, "%d %d" % [g.banked, g.earned])
 	# 하드로 이어 가기
 	g.run.coins = 33
 	g.run.charms.assign(["bounty"])
-	g._start_hard(g.run.snapshot())
+	g.menu.start_hard(g.run.snapshot())
 	check("하드 이어 가기: 창병 · 돈 · 부적", g.run.hard and g.run.army[12] == "lance" and g.run.coins == 33 and g.run.charms == ["bounty"] and g.run.games == 1)
+	# 이어 하기: 상점을 열면 저장 → 새로 켜면 첫 화면에서 그 상점으로
+	g.run = RunState.new(5)
+	g.run.games = 4
+	g.run.coins = 21
+	g.shop.open()
+	check("이어 하기: 상점에서 저장", Save.get_run().get("where", "") == "shop")
+	var g2 := Game.new()
+	root.add_child(g2)
+	await process_frame
+	check("이어 하기: 첫 화면에 버튼", g2.menu.can_resume())
+	g2.state_t = 9.0
+	g2.key_next()
+	check("이어 하기: 스페이스 = 그 상점", g2.state == Game.St.SHOP and g2.run.games == 4 and g2.run.coins == 21, "%d %d %d" % [g2.state, g2.run.games, g2.run.coins])
+	g2.press("continue")
+	check("이어 하기: 다시 도전하면 '판' 으로 저장", Save.get_run().get("where", "") == "play")
+	g2.result_win = true
+	g2.go_state(Game.St.RESULT)
+	g2.press("next")
+	check("이어 하기: 이기면 지움", Save.get_run().is_empty() and not g2.menu.can_resume())
 	print("RESULT " + ("OK" if fails == 0 else "FAIL %d" % fails))
 	quit(0)

@@ -88,10 +88,15 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 				var lb: String = ls[k] if k < ls.size() else ""
 				# 여러 부적이 터지면 차례로 (클로버핏처럼 하나씩)
 				var at := dl2 + 0.12 * k
+				# 소리도 하나씩, 차례로 음이 올라감 (11-30)
+				var pitch := minf(2.2, 1.0 + 0.12 * k)
 				if at > 0.0:
-					get_tree().create_timer(at).timeout.connect(func() -> void: room.hit(i, lb))
+					get_tree().create_timer(at).timeout.connect(func() -> void:
+						room.hit(i, lb)
+						sfx.play("charm", pitch))
 				else:
 					room.hit(i, lb)
+					sfx.play("charm", pitch)
 		"sfx":
 			if d.has("delay"):
 				get_tree().create_timer(d["delay"]).timeout.connect(func() -> void: sfx.play(d["k"]))
@@ -128,6 +133,9 @@ func _unhandled_input(e: InputEvent) -> void:
 # ---------- 시험용 화면 찍기 ----------
 func _shot_flow() -> void:
 	var scene: String = _args.get("scene", "play")
+	game.menu.autosave = false
+	# --resume=7 : 첫 화면에 "이어 하기 (도전 7)" 가 있는 척
+	game.menu.saved = {"run": {"games": int(_args["resume"])}, "where": "shop"} if _args.has("resume") else {}
 	for i in 200:
 		if game.engine.available():
 			break

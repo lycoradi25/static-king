@@ -6,6 +6,7 @@ func _init() -> void:
 	var g := Game.new()
 	root.add_child(g)
 	await process_frame
+	g.menu.autosave = false
 	var r := RandomNumberGenerator.new()
 	r.seed = 11
 	var armies := [

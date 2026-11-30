@@ -18,6 +18,7 @@ func open() -> void:
 	g.tree_node = ""
 	undo.clear()
 	g.go_state(Game.St.SHOP)
+	g.menu.save_run("shop")
 	g.tut.on_shop()
 
 func click(i: int) -> void:
@@ -36,6 +37,12 @@ func click(i: int) -> void:
 		g.tut.on_shop_select()
 
 func press(id: String) -> void:
+	_press(id)
+	# 산 것 · 판 것도 바로 저장 (이어 하기). 다시 도전은 start_stage 가 저장
+	if id != "continue" and g.state == Game.St.SHOP:
+		g.menu.save_run("shop")
+
+func _press(id: String) -> void:
 	var rs := g.run
 	if id.begins_with("node:"):
 		var code := id.substr(5)
