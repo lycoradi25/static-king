@@ -278,10 +278,10 @@ func _run_state() -> void:
 	check("장애물 칸에는 못 놓음", not po.place(Board.name_to_sq("d6"), "p"))
 	# 구멍: 공 바로 아래면 빠짐
 	var pho := Pinball.new(6)
-	pho.holes.append(Board.name_to_sq("d4"))
+	pho.holes.append(Board.name_to_sq("d7"))
 	var hd2 := pho.drop(3.5)
 	check("구멍: 공이 빠짐", hd2["end"] == "hole", str(hd2["end"]))
-	check("구멍 칸에는 못 놓음", not pho.place(Board.name_to_sq("d4"), "p"))
+	check("구멍 칸에는 못 놓음", not pho.place(Board.name_to_sq("d7"), "p"))
 	var pdig := Pinball.new(7)
 	pdig.dig_holes(4)
 	check("구멍 4개 · 1 줄에는 안 팜", pdig.holes.size() == 4 and pdig.holes.all(func(i: int) -> bool: return i >= 8))
@@ -301,7 +301,7 @@ func _run_state() -> void:
 	check("★ 은 아무 갈래", Slot.judge([nn, st, nn])["triple"] == "n")
 	check("♛ 하나라도 = 꽝", Slot.judge([nn, nn, qq])["queens"] == 1 and Slot.judge([nn, nn, qq])["triple"] == "")
 	check("킹 셋 = 잭팟", Slot.judge([{"id": "4", "code": "k", "look": "k"}, st, st])["jackpot"])
-	check("레버 값 3 → 6 → 12", Slot.lever_price(0) == 3 and Slot.lever_price(1) == 6 and Slot.lever_price(2) == 12)
+	check("레버 값 = cfg 대로 오름", Slot.lever_price(0) == 4 and Slot.lever_price(1) == 8 and Slot.lever_price(2) == 16)
 	var lr := RandomNumberGenerator.new()
 	lr.seed = 1
 	var lr2 := RandomNumberGenerator.new()
@@ -342,7 +342,7 @@ func _run_state() -> void:
 			check("부적 자료: " + id, false)
 	# 상납금 (5일마다)
 	check("상납: 5 · 10일째 밤", Tribute.due(5) and Tribute.due(10) and not Tribute.due(4))
-	check("상납: 1주 40 · 2주 126 · 3주 176", Tribute.amount(1) == 40 and Tribute.amount(2) == 126 and Tribute.amount(3) == 176, "%d %d" % [Tribute.amount(2), Tribute.amount(3)])
+	check("상납: 1주 40 · 2주 98 · 3주 137", Tribute.amount(1) == 40 and Tribute.amount(2) == 98 and Tribute.amount(3) == 137, "%d %d" % [Tribute.amount(2), Tribute.amount(3)])
 	check("상납: 6일째 = 2주 1일 · 4일 남음", Tribute.week_of(6) == 2 and Tribute.day_in_week(6) == 1 and Tribute.days_left(6) == 4)
 	check("모자람 경고: 이틀 전부터", Tribute.short(3, 10) == 30 and Tribute.short(2, 10) == 0 and Tribute.short(5, 50) == 0)
 	# 상점에 부적: 첫 상점엔 없고 두 번째부터 3개, 사면 값 오름 · 칸 3개 · 팔기

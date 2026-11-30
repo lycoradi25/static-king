@@ -6,6 +6,11 @@ func _init() -> void:
 	for s in OS.get_cmdline_user_args():
 		var kv := s.trim_prefix("--").split("=")
 		a[kv[0]] = kv[1] if kv.size() > 1 else "1"
+		if kv[0] == "set":
+			# --set=ball.gravity:7 (cfg 숫자를 이 시험에서만 바꿈)
+			var p := kv[1].split(":")
+			var sk := p[0].split(".")
+			Pinball.cfg().set_value(sk[0], sk[1], float(p[1]))
 	var days := int(a.get("days", 200))
 	var lev := int(a.get("levers", 3))
 	var nb := int(a.get("balls", 3))
