@@ -6,8 +6,10 @@ extends Node3D
 ## 예전 2D 방 (room.gd) 과 같은 이름 (coins · shake · noise · hit · screen_to_content …) 을 써서 main.gd 가 그대로 부름.
 ## 기계 (핀볼판 · 릴 · 레버 · 손) = machine3d.gd.
 
-const TV_POS := Vector3(-0.62, 1.09, -0.672)   # TV 유리 가운데
-const TV_SIZE := Vector2(0.64, 0.48)
+const TVK := 1.3                                 # TV 크기 (12-01 사용자 "크기 좀 다 키워봐": 1 → 1.3)
+const TV_BASE := Vector3(-0.6, 0.76, -0.7)       # TV 앞 아래 가운데 (책상 위)
+const TV_POS := TV_BASE + Vector3(-0.02, 0.33, 0.028) * TVK   # TV 유리 가운데
+const TV_SIZE := Vector2(0.64, 0.48) * TVK
 const FOV := 50.0
 
 var coins := 0
@@ -57,12 +59,12 @@ func _ready() -> void:
 	add_child(back)
 	machine = Machine3D.new()
 	add_child(machine)
-	_targets.append([AABB(Vector3(-1.08, 0.76, -1.25), Vector3(0.9, 0.7, 0.62)), "tv"])
+	_targets.append([AABB(_tp(Vector3(-0.45, 0, -0.55)), Vector3(0.9, 0.7, 0.62) * TVK), "tv"])
 	_targets.append([machine.aabb(), "machine"])
 	_targets.append([AABB(Vector3(-1.6, 0.6, -1.3), Vector3(2.0, 0.2, 0.9)), "desk"])
-	_targets.append([AABB(Vector3(-1.65, 0.95, 2.4), Vector3(1.2, 0.8, 0.1)), "board"])
-	_targets.append([AABB(Vector3(-0.32, 0.75, 2.0), Vector3(0.64, 0.5, 0.45)), "term"])
-	_targets.append([AABB(Vector3(0.75, 0.0, 1.9), Vector3(0.7, 1.8, 0.6)), "vend"])
+	_targets.append([AABB(Vector3(-1.75, 0.9, 2.4), Vector3(1.4, 0.9, 0.1)), "board"])
+	_targets.append([AABB(Vector3(-0.42, 0.76, 1.95), Vector3(0.84, 0.7, 0.5)), "term"])
+	_targets.append([AABB(Vector3(0.66, 0.0, 1.85), Vector3(0.88, 2.25, 0.7)), "vend"])
 
 ## 시선마다 카메라 자리
 func view_xf(v: String) -> Transform3D:
@@ -74,26 +76,26 @@ func view_xf(v: String) -> Transform3D:
 			return t.looking_at(TV_POS, Vector3.UP)
 		"machine":
 			var c := Machine3D.FOCUS
-			t.origin = c + Vector3(0, 0.1, 1.65)
+			t.origin = c + Vector3(0, 0.12, 1.95)
 			return t.looking_at(c, Vector3.UP)
 		"back":
-			t.origin = Vector3(0.0, 1.3, -0.3)
+			t.origin = Vector3(0.0, 1.35, -0.75)
 			return t.looking_at(Vector3(0.0, 1.2, 2.4), Vector3.UP)
 		"board":
-			t.origin = Vector3(-1.05, 1.35, 1.6)
+			t.origin = Vector3(-1.05, 1.35, 1.4)
 			return t.looking_at(Vector3(-1.05, 1.35, 2.45), Vector3.UP)
 		"term":
 			var tc := back.term_glass.global_position
-			t.origin = tc + Vector3(0, 0, -((BackWall3D.TERM_SIZE.y * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))))
+			t.origin = tc + Vector3(0, 0, -((BackWall3D.TERM_SIZE.y * BackWall3D.TERM_K * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))))
 			return t.looking_at(tc, Vector3.UP)
 		"vend":
-			t.origin = Vector3(1.1, 1.3, 0.75)
-			return t.looking_at(Vector3(1.1, 1.1, 2.2), Vector3.UP)
+			t.origin = Vector3(1.1, 1.45, 0.15)
+			return t.looking_at(Vector3(1.1, 1.4, 2.2), Vector3.UP)
 		"desk":
-			t.origin = Vector3(-0.6, 1.5, 0.15)
+			t.origin = Vector3(-0.6, 1.7, 0.5)
 			return t.looking_at(Vector3(-0.6, 0.78, -0.75), Vector3.UP)
-	t.origin = Vector3(0.12, 1.38, 1.3)
-	return t.looking_at(Vector3(0.12, 1.1, -1.4), Vector3.UP)
+	t.origin = Vector3(0.15, 1.5, 1.75)
+	return t.looking_at(Vector3(0.15, 1.3, -1.4), Vector3.UP)
 
 func go(v: String) -> void:
 	if v == view:
@@ -246,17 +248,21 @@ func _build_desk() -> void:
 	_coin_root.position = Vector3(0.02, 0.76, -0.62)
 	add_child(_coin_root)
 	# 달력 (책상 왼쪽)
-	var cal := B3.box(self, Vector3(0.22, 0.26, 0.02), Vector3(-1.2, 0.89, -0.62), B3.mat(Color(0.92, 0.9, 0.84)), Vector3(-15, 20, 0))
+	var cal := B3.box(self, Vector3(0.22, 0.26, 0.02), Vector3(-1.36, 0.89, -0.55), B3.mat(Color(0.92, 0.9, 0.84)), Vector3(-15, 20, 0))
 	B3.box(cal, Vector3(0.22, 0.06, 0.021), Vector3(0, 0.1, 0.001), B3.mat(Color(0.75, 0.15, 0.12)))
 	_cal = B3.label(cal, "", Vector3(0, -0.03, 0.012), 0.028, Color(0.1, 0.08, 0.06))
+
+## TV 앞 아래 가운데 기준 자리 → 방 자리 (TVK 배)
+static func _tp(off: Vector3) -> Vector3:
+	return TV_BASE + off * TVK
 
 func _build_tv() -> void:
 	var body := B3.mat(Color(0.33, 0.24, 0.15), 0.6)
 	var dark := B3.mat(Color(0.08, 0.08, 0.07), 0.5)
-	B3.box(self, Vector3(0.86, 0.66, 0.5), Vector3(-0.6, 1.09, -0.95), body)
-	B3.box(self, Vector3(0.6, 0.5, 0.25), Vector3(-0.6, 1.09, -1.3), body)
+	B3.box(self, Vector3(0.86, 0.66, 0.5) * TVK, _tp(Vector3(0, 0.33, -0.25)), body)
+	B3.box(self, Vector3(0.6, 0.5, 0.25) * TVK, _tp(Vector3(0, 0.33, -0.6)), body)
 	# 화면 테두리 (검은 플라스틱) · 유리
-	B3.box(self, Vector3(0.7, 0.54, 0.01), Vector3(-0.63, 1.09, -0.697), dark)
+	B3.box(self, Vector3(0.7, 0.54, 0.01) * TVK, _tp(Vector3(-0.03, 0.33, 0.003)), dark)
 	var glass := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = TV_SIZE
@@ -267,16 +273,16 @@ func _build_tv() -> void:
 	glass.material_override = tv_mat
 	add_child(glass)
 	# 오른쪽 손잡이 판 · 다이얼 둘
-	B3.box(self, Vector3(0.1, 0.56, 0.01), Vector3(-0.235, 1.09, -0.697), dark)
+	B3.box(self, Vector3(0.1, 0.56, 0.01) * TVK, _tp(Vector3(0.365, 0.33, 0.003)), dark)
 	for k in 2:
-		B3.cyl(self, 0.03, 0.03, Vector3(-0.235, 1.24 - k * 0.12, -0.685), B3.mat(Color(0.75, 0.7, 0.6), 0.4, 0.3), Vector3(90, 0, 0))
+		B3.cyl(self, 0.03 * TVK, 0.03, _tp(Vector3(0.365, 0.48 - k * 0.12, 0.015)), B3.mat(Color(0.75, 0.7, 0.6), 0.4, 0.3), Vector3(90, 0, 0))
 	# 토끼 귀 안테나
 	for s in [-1, 1]:
-		B3.cyl(self, 0.004, 0.45, Vector3(-0.6 + s * 0.1, 1.6, -1.0), B3.mat(Color(0.7, 0.7, 0.7), 0.3, 0.8), Vector3(0, 0, -s * 28))
-	B3.box(self, Vector3(0.12, 0.04, 0.08), Vector3(-0.6, 1.44, -1.0), dark)
+		B3.cyl(self, 0.004, 0.45 * TVK, _tp(Vector3(s * 0.1, 0.84, -0.3)), B3.mat(Color(0.7, 0.7, 0.7), 0.3, 0.8), Vector3(0, 0, -s * 28))
+	B3.box(self, Vector3(0.12, 0.04, 0.08) * TVK, _tp(Vector3(0, 0.68, -0.3)), dark)
 	# 쪽지 (TV 왼쪽 위)
-	var paper := B3.box(self, Vector3(0.15, 0.1, 0.002), Vector3(-0.96, 1.35, -0.698), B3.mat(Color(0.95, 0.88, 0.5)), Vector3(0, 0, 6))
-	_note = B3.label(paper, "", Vector3(0, 0, 0.002), 0.022, Color(0.2, 0.12, 0.05))
+	var paper := B3.box(self, Vector3(0.15, 0.1, 0.002) * TVK, _tp(Vector3(-0.36, 0.59, 0.002)), B3.mat(Color(0.95, 0.88, 0.5)), Vector3(0, 0, 6))
+	_note = B3.label(paper, "", Vector3(0, 0, 0.002), 0.022 * TVK, Color(0.2, 0.12, 0.05))
 	# 부적 스티커 자리 (TV 위 벽)
 	for k in 8:
 		var st := B3.box(self, Vector3(0.12, 0.12, 0.004), Vector3(-1.25 + k * 0.16, 1.82, -2.02), B3.mat(Color(0.2, 0.2, 0.2, 0.0)))

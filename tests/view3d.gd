@@ -58,8 +58,8 @@ func _init() -> void:
 	await process_frame
 	# 끌어 놓기: 손 0 → d5
 	var d5 := Board.name_to_sq("d5")
-	var a := cam.unproject_position(m.board_root.to_global(m._tray_pos(0) + Vector3(0, 0, 0.03)))
-	var z := cam.unproject_position(m.board_root.to_global(Machine3D._to_local(Pinball.center(d5))))
+	var a := m.view_of_tray(cam, 0)
+	var z := m.view_of_board(cam, Pinball.center(d5))
 	_move(a)
 	_mouse(a, true)
 	_move(a.lerp(z, 0.5))
@@ -71,11 +71,11 @@ func _init() -> void:
 	# 두 번 누르기: 손 0 → f6
 	var f6 := Board.name_to_sq("f6")
 	await process_frame
-	var a2 := cam.unproject_position(m.board_root.to_global(m._tray_pos(0) + Vector3(0, 0, 0.03)))
+	var a2 := m.view_of_tray(cam, 0)
 	_mouse(a2, true)
 	_mouse(a2, false)
 	check("손 기물 누르면 고름", g.gamble.sel_tray == 0, str(g.gamble.sel_tray))
-	var z2 := cam.unproject_position(m.board_root.to_global(Machine3D._to_local(Pinball.center(f6))))
+	var z2 := m.view_of_board(cam, Pinball.center(f6))
 	_move(z2)
 	_mouse(z2, true)
 	_mouse(z2, false)
@@ -84,13 +84,13 @@ func _init() -> void:
 	var c4 := Board.name_to_sq("c4")
 	_move(z)
 	_mouse(z, true)
-	var z3 := cam.unproject_position(m.board_root.to_global(Machine3D._to_local(Pinball.center(c4))))
+	var z3 := m.view_of_board(cam, Pinball.center(c4))
 	_move(z.lerp(z3, 0.5))
 	_move(z3)
 	_mouse(z3, false)
 	check("판 위 기물 끌어 옮기기 d5 → c4", g.gamble.pb.pieces.has(c4) and not g.gamble.pb.pieces.has(d5))
 	# 발사 줄
-	var rail := cam.unproject_position(m.board_root.to_global(Machine3D._to_local(Vector2(2.5, -0.5))))
+	var rail := m.view_of_board(cam, Vector2(2.5, -0.5))
 	_move(rail)
 	_mouse(rail, true)
 	_mouse(rail, false)

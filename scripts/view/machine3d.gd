@@ -1,40 +1,30 @@
 class_name Machine3D
 extends Node3D
-## 오른쪽 기계 (14차): 위 = 핀볼판 (기울어진 체스판, TV 판보다 큼) · 아래 = 777 릴 3칸 · 오른쪽 레버 · 판 아래 = 손 (나온 기물 받침).
+## 오른쪽 기계 (14차): 위 = 핀볼 브라운관 (세로 화면, pin_screen.gd) · 아래 = 777 릴 3칸 · 오른쪽 레버.
 ## 그림 + 마우스만. 규칙 · 순서는 pinball_flow.gd (game.gamble).
-## 기물 = 둥근 범퍼 (원판 + 기물 그림). 내 기물 = 상아색 · 황금 = 돈 ×2 · 회색 = 잡혀 간 기물 (막기만).
 ## (11-30 사용자 "플레이어 기물은 직접 드래그나 클릭 두번으로 배치")
+## (12-01 사용자 "지금 tv감성이 좋아. 핀볼도 그렇게" → 판 · 기물 · 공은 3D 대신 브라운관 속 2D · "크기 좀 다 키워봐" → SC)
 
 const POS := Vector3(0.95, 0.0, -1.35)
-const S := 0.085                         # 판 한 칸 (m)
-const BOARD_AT := Vector3(0.0, 1.36, 0.17) # 판 가운데 (기계 기준)
-const TILT := -14.0
-const FOCUS := Vector3(0.95, 1.1, -1.25)
+const SC := 1.15                         # 기계 전체 크기 (12-01 키움)
+const SCR := Vector2(0.69, 0.953)        # 핀볼 화면 유리 (m, 기계 기준) = PinScreen 420 x 580 비율
+const BOARD_AT := Vector3(0.0, 1.42, 0.17) # 화면 가운데 (기계 기준)
+const TILT := -12.0
+const FOCUS := Vector3(0.95, 1.36, -1.2)
 const DRAG_MIN := 6.0
 const REEL_Y := 0.655
 
 var game: Game
 var board_root: Node3D
-var _pieces_root: Node3D
-var _tray_root: Node3D
-var _fx_root: Node3D
-var _ball: MeshInstance3D
-var _ghost: MeshInstance3D
+var glass: MeshInstance3D
+var pin: PinScreen
 var _reels: Array = []           # [Label3D, MeshInstance3D]
 var _lever: Node3D
 var _lever_t := 9.0
 var _info: Label3D
 var _hint: Label3D
 var _marquee: Label3D
-var _sig := ""
-var _bump := {}                  # 칸 → 범퍼 노드 (부딪히면 통통)
-var _pops: Array = []            # [Label3D, t]
-var _hover := Vector2(-9, -9)    # 판 좌표
 var _drag := {}                  # {"tray": k} | {"sq": i}, "at": 화면 자리, "moved"
-var _drag_node: Node3D
-var _trail: Array = []           # 공 꼬리 (작은 공들)
-var _bits: Array = []            # 깨진 조각 [Node3D, 속도, 시간]
-var _sum: Label3D                # 이번 공 번 돈
 
 func _ready() -> void:
 	position = POS
@@ -60,70 +50,49 @@ func _ready() -> void:
 	add_child(_lever)
 	B3.cyl(_lever, 0.012, 0.32, Vector3(0, 0.16, 0), chrome)
 	B3.ball(_lever, 0.04, Vector3(0, 0.34, 0), B3.mat(Color(0.9, 0.12, 0.1), 0.3, 0.1))
-	# 위 = 핀볼판 (뒤로 살짝 기움)
+	# 위 = 핀볼 브라운관 (뒤로 살짝 기움)
 	board_root = Node3D.new()
 	board_root.position = BOARD_AT
 	board_root.rotation_degrees = Vector3(TILT, 0, 0)
 	add_child(board_root)
-	B3.box(board_root, Vector3(0.9, 0.98, 0.1), Vector3(0, 0.02, -0.06), red)
-	var plane := MeshInstance3D.new()
+	B3.box(board_root, Vector3(0.9, 1.1, 0.12), Vector3(0, 0, -0.07), red)
+	B3.box(board_root, Vector3(0.78, 1.03, 0.02), Vector3(0, 0, 0.0), B3.mat(Color(0.05, 0.05, 0.05), 0.4))
+	var vp := SubViewport.new()
+	vp.size = Vector2i(PinScreen.W, PinScreen.H)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	pin = PinScreen.new()
+	vp.add_child(pin)
+	glass = MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(8 * S, 8 * S)
-	plane.mesh = qm
-	var cm := StandardMaterial3D.new()
-	cm.albedo_texture = B3.checker(Color(0.5, 0.54, 0.42), Color(0.2, 0.29, 0.22))
-	cm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	cm.roughness = 0.5
-	plane.material_override = cm
-	plane.position = Vector3(0, -0.03, 0.0)
-	board_root.add_child(plane)
-	# 판 둘레 (공이 튕기는 벽) · 위 발사 줄
-	for sx in [-1, 1]:
-		B3.box(board_root, Vector3(0.02, 0.86, 0.04), Vector3(sx * (4 * S + 0.01), 0.02, 0.02), chrome)
-	B3.box(board_root, Vector3(8 * S + 0.04, 0.02, 0.04), Vector3(0, 0.45, 0.02), chrome)
-	B3.box(board_root, Vector3(8 * S, 0.006, 0.01), Vector3(0, _to_local(Vector2(4, -0.5)).y + 0.04, 0.005), B3.mat(Color(1, 0.8, 0.4), 0.5, 0.0, 0.8))
-	# 1 줄 아래 = 퀸 줄 표시 · 손 받침
-	B3.box(board_root, Vector3(8 * S, 0.004, 0.004), Vector3(0, _to_local(Vector2(4, 7.0)).y, 0.002), B3.mat(Color(1.0, 0.85, 0.3, 0.6)))
-	B3.box(board_root, Vector3(0.86, 0.02, 0.16), Vector3(0, -0.445, 0.06), dark)
-	_pieces_root = Node3D.new()
-	board_root.add_child(_pieces_root)
-	_tray_root = Node3D.new()
-	board_root.add_child(_tray_root)
-	_fx_root = Node3D.new()
-	board_root.add_child(_fx_root)
-	_ball = B3.ball(board_root, S * 0.19, Vector3.ZERO, B3.mat(Color(0.95, 0.95, 1.0), 0.2, 0.4, 0.35))
-	_ball.visible = false
-	_ghost = B3.ball(board_root, S * 0.19, Vector3.ZERO, B3.mat(Color(1, 1, 1, 0.35), 0.3))
-	_ghost.visible = false
-	for k in 8:
-		var tb := B3.ball(board_root, S * 0.15 * (1.0 - k * 0.1), Vector3.ZERO, B3.mat(Color(1.0, 0.8, 0.4, 0.5 - k * 0.055), 0.5, 0.0, 1.0))
-		tb.visible = false
-		_trail.append(tb)
-	_sum = B3.label(board_root, "", Vector3(0.25, 0.41, 0.03), 0.04, Color(1.0, 0.85, 0.35))
+	qm.size = SCR
+	glass.mesh = qm
+	var tm := ShaderMaterial.new()
+	tm.shader = load("res://shaders/tv3d.gdshader")
+	tm.set_shader_parameter("screen_tex", vp.get_texture())
+	tm.set_shader_parameter("curve", 0.015)
+	glass.material_override = tm
+	glass.position = Vector3(0, 0, 0.012)
+	board_root.add_child(glass)
 	# 꼭대기 전광판
-	var top := B3.box(self, Vector3(0.9, 0.16, 0.14), Vector3(0, 1.94, 0.05), dark)
+	var top := B3.box(self, Vector3(0.9, 0.16, 0.14), Vector3(0, 2.07, 0.05), dark)
 	_marquee = B3.label(top, "777", Vector3(0, 0, 0.071), 0.07, Color(1.0, 0.75, 0.3))
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 1.75, 0.5)
+	lamp.position = Vector3(0, 1.85, 0.5)
 	lamp.light_color = Color(1.0, 0.9, 0.75)
 	lamp.light_energy = 0.4
 	lamp.omni_range = 1.4
 	add_child(lamp)
+	scale = Vector3.ONE * SC
 
 ## 누르면 다가가는 범위 (방 기준)
 func aabb() -> AABB:
-	return AABB(POS + Vector3(-0.5, 0.0, -0.35), Vector3(1.1, 2.05, 0.75))
-
-## 판 좌표 (칸 단위, y 아래로) → 판 노드 기준 자리
-static func _to_local(b: Vector2) -> Vector3:
-	return Vector3((b.x - 4.0) * S, (4.0 - b.y) * S - 0.03, 0.0)
-
-func _tray_pos(k: int) -> Vector3:
-	return Vector3(-0.36 + (k % 10) * 0.08, -0.40 - (k / 10) * 0.075, 0.13)
+	return AABB(POS + Vector3(-0.5, 0.0, -0.35) * SC, Vector3(1.1, 2.2, 0.75) * SC)
 
 # ---------- 매 프레임 ----------
 func sync(dt: float) -> void:
 	var pf := game.gamble
+	pin.game = game
 	var on := game.state == Game.St.GAMBLE and pf.pb != null
 	_lever_t += dt
 	_lever.rotation_degrees.x = 55.0 * sin(clampf(_lever_t / 0.45, 0.0, 1.0) * PI)
@@ -131,13 +100,9 @@ func sync(dt: float) -> void:
 	if not on:
 		_info.text = ""
 		_hint.text = ""
-		_ball.visible = false
-		_ghost.visible = false
-		if _sig != "off":
-			_sig = "off"
-			_clear(_pieces_root)
-			_clear(_tray_root)
+		pin.queue_redraw()
 		return
+	pin.tick(dt, pf)
 	_info.text = T.s("m_info") % [pf.pulls, pf.max_levers(), pf.balls_left, pf.balls_total, pf.day_won]
 	if pf.done():
 		_hint.text = T.s("m_hint_done")
@@ -150,65 +115,6 @@ func sync(dt: float) -> void:
 	elif pf.note != "" and pf.reel_t >= PinballFlow.REEL_T:
 		_hint.text = pf.note
 	_sync_reels(pf)
-	var sig := "%s|%s|%s|%d|%d|%s" % [str(pf.shown), str(pf.pb.holes), str(pf.tray), pf.sel_tray, pf.sel_sq, str(_drag.keys())]
-	if sig != _sig:
-		_sig = sig
-		_rebuild(pf)
-	# 공
-	_ball.visible = pf.spinning()
-	for k in _trail.size():
-		(_trail[k] as Node3D).visible = pf.spinning() and float(pf.ball["t"]) > 0.03 * (k + 1)
-	if pf.spinning():
-		_ball.position = _to_local(PinTv.ball_pos(pf)) + Vector3(0, 0, S * 0.19)
-		var bt := float(pf.ball["t"])
-		for k in _trail.size():
-			var tt := maxf(0.0, bt - 0.035 * (k + 1))
-			(_trail[k] as Node3D).position = _to_local(_pos_at(pf, tt)) + Vector3(0, 0, S * 0.15)
-		var got := 0
-		var hs: Array = pf.ball["res"]["hits"]
-		for j in mini(int(pf.ball["paid"]), hs.size()):
-			got += int(hs[j]["coins"])
-		_sum.text = ("+%d" % got) if got > 0 else ""
-	elif not pf.done():
-		_sum.text = ""
-	_ghost.visible = pf.can_drop() and _hover.y < 0.0 and _hover.y > -1.3 and _hover.x > 0 and _hover.x < 8
-	if _ghost.visible:
-		_ghost.position = _to_local(Vector2(_hover.x, -0.5)) + Vector3(0, 0, S * 0.19)
-	# 부딪힘 연출
-	for h in pf.hit_log:
-		var sq := int(h["sq"])
-		var at: Vector2 = h["pos"]
-		if _bump.has(sq) and is_instance_valid(_bump[sq]):
-			(_bump[sq] as Node3D).scale = Vector3.ONE * 1.35
-		if bool(h["broke"]):
-			# 깨짐: 조각이 튐
-			for b in 6:
-				var bit := B3.box(_fx_root, Vector3(0.012, 0.012, 0.008), _to_local(Pinball.center(sq)) + Vector3(0, 0, 0.03), B3.mat(Color(0.93, 0.88, 0.76)), Vector3(randf() * 90, randf() * 90, 0))
-				_bits.append([bit, Vector3(randf_range(-0.4, 0.4), randf_range(0.1, 0.5), randf_range(0.1, 0.3)), 0.0])
-		if int(h["coins"]) > 0:
-			var lb := B3.label(_fx_root, "+%d" % int(h["coins"]), _to_local(at) + Vector3(0, 0.02, 0.06), 0.04, Color(1.0, 0.85, 0.35))
-			_pops.append([lb, 0.0])
-	pf.hit_log.clear()
-	for b in _bump.values():
-		if is_instance_valid(b):
-			(b as Node3D).scale = (b as Node3D).scale.lerp(Vector3.ONE, minf(1.0, dt * 10.0))
-	for p in _pops:
-		p[1] = float(p[1]) + dt
-		(p[0] as Label3D).position.y += dt * 0.08
-		(p[0] as Label3D).modulate.a = 1.0 - float(p[1]) / 0.9
-	for p in _pops.filter(func(x: Array) -> bool: return float(x[1]) >= 0.9):
-		(p[0] as Node).queue_free()
-	_pops = _pops.filter(func(x: Array) -> bool: return float(x[1]) < 0.9)
-	for b in _bits:
-		b[2] = float(b[2]) + dt
-		b[1] = (b[1] as Vector3) + Vector3(0, -1.6, 0) * dt
-		(b[0] as Node3D).position += (b[1] as Vector3) * dt
-		(b[0] as Node3D).rotation.z += dt * 8.0
-	for b in _bits.filter(func(x: Array) -> bool: return float(x[2]) > 0.7):
-		(b[0] as Node).queue_free()
-	_bits = _bits.filter(func(x: Array) -> bool: return float(x[2]) <= 0.7)
-	if _drag_node != null and is_instance_valid(_drag_node):
-		_drag_node.position = _to_local(_hover) + Vector3(0, 0, 0.05)
 
 func _sync_reels(pf: PinballFlow) -> void:
 	for k in 3:
@@ -233,13 +139,6 @@ func _sync_reels(pf: PinballFlow) -> void:
 		lb.modulate = Color(0.8, 0.1, 0.1) if s["look"] == "Q" else (Color(0.85, 0.55, 0.05) if gold else Color(0.1, 0.08, 0.06))
 		reel.material_override = B3.mat(Color(1.0, 0.9, 0.55) if gold else Color(0.96, 0.94, 0.88), 0.5)
 
-## 공이 t 초에 있던 자리 (판 좌표)
-static func _pos_at(pf: PinballFlow, t: float) -> Vector2:
-	var path: PackedVector2Array = pf.ball["res"]["path"]
-	var f := t * 60.0
-	var k := clampi(int(f), 0, path.size() - 1)
-	return path[k].lerp(path[mini(k + 1, path.size() - 1)], f - int(f))
-
 static func _glyph(s: Dictionary) -> String:
 	if s["look"] == "Q":
 		return "♛"
@@ -247,95 +146,63 @@ static func _glyph(s: Dictionary) -> String:
 		return "★"
 	return Pieces.glyph(str(s["code"]))
 
-func _clear(n: Node) -> void:
-	for c in n.get_children():
-		c.queue_free()
-
-## 판 위 기물 · 구멍 · 손 기물을 다시 만듦 (바뀔 때만)
-func _rebuild(pf: PinballFlow) -> void:
-	_clear(_pieces_root)
-	_clear(_tray_root)
-	_bump.clear()
-	_drag_node = null
-	for i in pf.pb.holes:
-		var c := _to_local(Pinball.center(i))
-		B3.cyl(_pieces_root, S * 0.36, 0.004, c + Vector3(0, 0, 0.001), B3.mat(Color(0.8, 0.12, 0.1)), Vector3(90, 0, 0))
-		B3.cyl(_pieces_root, S * 0.3, 0.006, c + Vector3(0, 0, 0.002), B3.mat(Color(0.01, 0.01, 0.01)), Vector3(90, 0, 0))
-	for i in pf.shown:
-		var pc: Dictionary = pf.shown[i]
-		var hidden: bool = _drag.has("sq") and int(_drag["sq"]) == i and bool(_drag.get("moved", false))
-		if hidden:
-			continue
-		var node := _token(_pieces_root, pc, _to_local(Pinball.center(i)), i == pf.sel_sq)
-		_bump[i] = node
-	for k in pf.tray.size():
-		var t: Dictionary = pf.tray[k]
-		var pc := {"code": t["code"], "gold": t["gold"], "obst": false, "hp": Pinball.new().hp_of(str(t["code"]))}
-		if _drag.has("tray") and int(_drag["tray"]) == k and bool(_drag.get("moved", false)):
-			_drag_node = _token(_fx_root, pc, _to_local(_hover) + Vector3(0, 0, 0.05), true)
-			continue
-		_token(_tray_root, pc, _tray_pos(k), k == pf.sel_tray)
-	if _drag.has("sq") and bool(_drag.get("moved", false)) and pf.shown.has(int(_drag["sq"])):
-		_drag_node = _token(_fx_root, pf.shown[int(_drag["sq"])], _to_local(_hover) + Vector3(0, 0, 0.05), true)
-
-## 기물 패 하나 (둥근 범퍼 + 그림 + 남은 버팀)
-func _token(parent: Node3D, pc: Dictionary, at: Vector3, sel: bool) -> Node3D:
-	var root := Node3D.new()
-	root.position = at
-	parent.add_child(root)
-	var obst := bool(pc["obst"])
-	var col := Color(0.45, 0.45, 0.45) if obst else (Color(1.0, 0.78, 0.3) if bool(pc["gold"]) else Color(0.93, 0.88, 0.76))
-	if sel:
-		B3.cyl(root, S * 0.42, 0.004, Vector3(0, 0, 0.002), B3.mat(Color(0.5, 0.85, 1.0), 0.5, 0.0, 1.0), Vector3(90, 0, 0))
-	B3.cyl(root, S * 0.34, 0.032, Vector3(0, 0, 0.016), B3.mat(col, 0.4, 0.3 if bool(pc["gold"]) else 0.0), Vector3(90, 0, 0))
-	B3.cyl(root, S * 0.36, 0.006, Vector3(0, 0, 0.003), B3.mat(Color(0.15, 0.1, 0.08)), Vector3(90, 0, 0))
-	var code := str(pc["code"])
-	B3.label(root, Pieces.glyph(code), Vector3(0, -0.002, 0.033), S * 0.5, Color(0.12, 0.1, 0.08) if not obst else Color(0.2, 0.2, 0.2), true)
-	if Pieces.badge(code) != "" and not obst:
-		B3.label(root, Pieces.badge(code), Vector3(S * 0.22, S * 0.2, 0.034), S * 0.22, Color(0.1, 0.5, 0.45), true)
-	if not obst:
-		B3.label(root, str(int(pc["hp"])), Vector3(S * 0.26, -S * 0.24, 0.034), S * 0.2, Color(0.7, 0.2, 0.1))
-	return root
-
 # ---------- 마우스 ----------
-## 화면 자리 → 판 좌표 (판 평면과 만나는 곳)
-## zoff = 판보다 앞 (손 받침 기물 얼굴은 판보다 앞에 있음)
-func board_at(cam: Camera3D, p: Vector2, zoff: float = 0.0) -> Vector2:
+## 화면 자리 → 핀볼 화면 픽셀 (유리 평면과 만나는 곳)
+func screen_px(cam: Camera3D, p: Vector2) -> Vector2:
 	var o := cam.project_ray_origin(p)
 	var d := cam.project_ray_normal(p)
-	var gx := board_root.global_transform
-	var nz := gx.basis.z.normalized()
-	var hit: Variant = Plane(nz, gx.origin + nz * zoff).intersects_ray(o, d)
+	var gx := glass.global_transform
+	var hit: Variant = Plane(gx.basis.z.normalized(), gx.origin).intersects_ray(o, d)
 	if hit == null:
-		return Vector2(-9, -9)
+		return Vector2(-999, -999)
 	var l: Vector3 = gx.affine_inverse() * (hit as Vector3)
-	return Vector2(l.x / S + 4.0, 4.0 - (l.y + 0.03) / S)
+	return Vector2((l.x / SCR.x + 0.5) * PinScreen.W, (0.5 - l.y / SCR.y) * PinScreen.H)
 
-func _tray_at(b: Vector2) -> int:
-	var pf := game.gamble
-	var l := _to_local(b)
-	for k in pf.tray.size():
-		var tp := _tray_pos(k)
-		if Vector2(l.x - tp.x, l.y - tp.y).length() < 0.035:
-			return k
-	return -1
+## 핀볼 화면 픽셀 → 3D 방 화면 자리 (시험)
+func view_of_px(cam: Camera3D, px: Vector2) -> Vector2:
+	return cam.unproject_position(glass.to_global(Vector3((px.x / PinScreen.W - 0.5) * SCR.x, (0.5 - px.y / PinScreen.H) * SCR.y, 0.0)))
 
-func _on_tray_shelf(b: Vector2) -> bool:
-	var l := _to_local(b)
-	return l.y < -0.37 and l.y > -0.5 and absf(l.x) < 0.43
+## 판 좌표 (칸 단위) · 손 기물 → 3D 방 화면 자리 (시험)
+func view_of_board(cam: Camera3D, b: Vector2) -> Vector2:
+	return view_of_px(cam, PinScreen.px_of(b))
+
+func view_of_tray(cam: Camera3D, k: int) -> Vector2:
+	return view_of_px(cam, PinScreen.tray_px(k))
+
+## 화면 자리 → 판 좌표
+func board_at(cam: Camera3D, p: Vector2) -> Vector2:
+	return PinScreen.board_of(screen_px(cam, p))
+
+func _local_ray(cam: Camera3D, p: Vector2) -> Array:
+	var inv := global_transform.affine_inverse()
+	return [inv * cam.project_ray_origin(p), (inv.basis * cam.project_ray_normal(p)).normalized()]
 
 func _on_lever(cam: Camera3D, p: Vector2) -> bool:
-	var o := cam.project_ray_origin(p)
-	var d := cam.project_ray_normal(p)
-	var box := AABB(POS + Vector3(0.43, 0.5, 0.0), Vector3(0.18, 0.5, 0.25))
-	var reels := AABB(POS + Vector3(-0.33, 0.56, 0.28), Vector3(0.66, 0.2, 0.06))
-	return box.intersects_ray(o, d) != null or reels.intersects_ray(o, d) != null
+	var r := _local_ray(cam, p)
+	var box := AABB(Vector3(0.43, 0.5, 0.0), Vector3(0.18, 0.5, 0.25))
+	var reels := AABB(Vector3(-0.33, 0.56, 0.28), Vector3(0.66, 0.2, 0.06))
+	return box.intersects_ray(r[0], r[1]) != null or reels.intersects_ray(r[0], r[1]) != null
+
+func _drag_look(pf: PinballFlow) -> void:
+	pin.drag_node = {}
+	pin.hidden_sq = -1
+	pin.hidden_tray = -1
+	if _drag.is_empty() or not bool(_drag.get("moved", false)):
+		return
+	if _drag.has("tray") and int(_drag["tray"]) < pf.tray.size():
+		var t: Dictionary = pf.tray[int(_drag["tray"])]
+		pin.hidden_tray = int(_drag["tray"])
+		pin.drag_node = {"code": t["code"], "gold": t["gold"], "obst": false, "hp": Pinball.new().hp_of(str(t["code"]))}
+	elif _drag.has("sq") and pf.shown.has(int(_drag["sq"])):
+		pin.hidden_sq = int(_drag["sq"])
+		pin.drag_node = pf.shown[int(_drag["sq"])]
 
 func motion(cam: Camera3D, p: Vector2) -> void:
-	_hover = board_at(cam, p)
+	pin.hover = screen_px(cam, p)
 	if not _drag.is_empty() and p.distance_to(_drag["at"]) > DRAG_MIN and not bool(_drag.get("moved", false)):
 		_drag["moved"] = true
-		_sig = ""
+	if game != null and game.gamble.pb != null:
+		_drag_look(game.gamble)
 
 func press(cam: Camera3D, p: Vector2) -> void:
 	if game == null or game.state != Game.St.GAMBLE:
@@ -345,22 +212,21 @@ func press(cam: Camera3D, p: Vector2) -> void:
 		if pf.pull():
 			_lever_t = 0.0
 		return
-	var b := board_at(cam, p)
-	_hover = b
-	if b.y < 0.0 and b.y > -1.3 and b.x > 0 and b.x < 8:
-		pf.drop(b.x)
+	var px := screen_px(cam, p)
+	pin.hover = px
+	if PinScreen.on_rail(px):
+		pf.drop(PinScreen.board_of(px).x)
 		return
-	var bt := board_at(cam, p, 0.16)
-	var k := _tray_at(bt)
+	var k := pin.tray_at(px)
 	if k >= 0:
 		if pf.sel_tray != k:
 			pf.click_tray(k)
 		_drag = {"tray": k, "at": p, "moved": false}
 		return
-	if _on_tray_shelf(bt):
+	if PinScreen.on_shelf(px):
 		pf.click_tray(-1)
 		return
-	var i := Pinball.sq_at(b)
+	var i := Pinball.sq_at(PinScreen.board_of(px))
 	if i < 0:
 		return
 	var had_sel := pf.sel_tray >= 0 or pf.sel_sq >= 0
@@ -374,8 +240,8 @@ func release(cam: Camera3D, p: Vector2) -> void:
 		return
 	var pf := game.gamble
 	var moved := bool(_drag.get("moved", false))
-	var b := board_at(cam, p)
-	var i := Pinball.sq_at(b)
+	var px := screen_px(cam, p)
+	var i := Pinball.sq_at(PinScreen.board_of(px))
 	if moved:
 		if _drag.has("tray"):
 			if i >= 0:
@@ -385,9 +251,9 @@ func release(cam: Camera3D, p: Vector2) -> void:
 		elif _drag.has("sq"):
 			if i >= 0 and i != int(_drag["sq"]):
 				pf.click(i)
-			elif _on_tray_shelf(board_at(cam, p, 0.16)):
+			elif PinScreen.on_shelf(px):
 				pf.click_tray(-1)
 			else:
 				pf.sel_sq = -1
 	_drag = {}
-	_sig = ""
+	_drag_look(pf)

@@ -3,7 +3,10 @@ extends Node3D
 ## 3D 방 뒤 벽 (14차): 주간 미션 게시판 (쪽지 누르기 = 바꾸기) · 확률 단말기 (초록 모니터 속 TermScreen) · 부적 자판기 (캡슐 누르기 = 사기).
 ## room3d.gd 에서 나눔 (300줄 규칙). 시선 · 다가가기는 room3d.gd.
 
-const TERM_SIZE := Vector2(0.48, 0.36)
+const TERM_SIZE := Vector2(0.48, 0.36)   # 유리 (단말기 기준). 방에서 크기 = × TERM_K
+const TERM_K := 1.35                      # 12-01 사용자 "크기 좀 다 키워봐"
+const VEND_K := 1.25
+const CORK_K := 1.2
 
 var game: Game
 var term: TermScreen
@@ -37,6 +40,7 @@ func _ready() -> void:
 	root.position = Vector3(0, 0, 0.45)
 	add_child(root)
 	var cork := B3.box(root, Vector3(1.15, 0.72, 0.03), Vector3(1.05, 1.35, -2.0), B3.mat(Color(0.6, 0.42, 0.25)))
+	cork.scale = Vector3.ONE * CORK_K
 	_week_title = B3.label(cork, T.s("back_board"), Vector3(0, 0.3, 0.02), 0.045, Color(0.15, 0.08, 0.04))
 	_week_hint = B3.label(cork, "", Vector3(0, -0.3, 0.02), 0.024, Color(0.2, 0.1, 0.05))
 	for k in 5:
@@ -45,7 +49,8 @@ func _ready() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lb.width = 0.18 / lb.pixel_size
 		_notes.append([nt, lb])
-	var tbox := B3.box(root, Vector3(0.62, 0.5, 0.4), Vector3(0.0, 1.0, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
+	var tbox := B3.box(root, Vector3(0.62, 0.5, 0.4), Vector3(0.0, 1.1, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
+	tbox.scale = Vector3.ONE * TERM_K
 	B3.box(tbox, Vector3(0.54, 0.42, 0.01), Vector3(0, 0.02, 0.2), B3.mat(Color(0.1, 0.1, 0.08)))
 	var tvp := SubViewport.new()
 	tvp.size = Vector2i(TermScreen.W, TermScreen.H)
@@ -65,7 +70,8 @@ func _ready() -> void:
 	term_glass.position = Vector3(0, 0.02, 0.206)
 	tbox.add_child(term_glass)
 	B3.box(root, Vector3(0.7, 0.75, 0.5), Vector3(0.0, 0.375, -1.8), B3.mat(Color(0.3, 0.2, 0.12)))
-	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.1, 0.9, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
+	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.1, 0.9 * VEND_K, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
+	vend.scale = Vector3.ONE * VEND_K
 	B3.box(vend, Vector3(0.6, 1.05, 0.01), Vector3(0, 0.2, 0.278), B3.mat(Color(0.08, 0.06, 0.05)))
 	B3.label(vend, T.s("back_vend"), Vector3(0, 0.8, 0.28), 0.06, Color(1, 0.95, 0.8))
 	# 캡슐 3개 (상점에 나온 부적) · 다시 채우기 · 가진 부적 칸
