@@ -326,6 +326,20 @@ func _run_state() -> void:
 	var pt := Pinball.new(1)
 	pt.tribe = Odds.tribe(oq)
 	check("종족 강화가 핀볼에: 폰 버팀 4 · 돈 2", pt.hp_of("p") == 4 and pt.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
+	# 부적 (14차): 핀볼에 들어감
+	var cr2 := RunState.new(3)
+	cr2.charms.assign(["frame", "tough"])
+	check("금 테: 바로 아래 강철 받침 ×2 = 버팀 +2", Charms.total(cr2, "tough") == 2)
+	var pm := Pinball.new(1)
+	pm.mods = {"tough": 2, "pawn": 1}
+	check("부적 mods: 폰 버팀 5 · 돈 2", pm.hp_of("p") == 5 and pm.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
+	var psv := Pinball.new(9)
+	psv.mods = {"safety": 1}
+	var dsv := psv.drop(4.0)
+	check("받침: 바닥에서 한 번 튕겨 올림", dsv["hits"].any(func(h: Dictionary) -> bool: return int(h["sq"]) == -2), str(dsv["end"]))
+	for id in Charms.all():
+		if Charms.name_of(id, 0) == id or Charms.group(id) == "":
+			check("부적 자료: " + id, false)
 	# 상납금 (5일마다)
 	check("상납: 5 · 10일째 밤", Tribute.due(5) and Tribute.due(10) and not Tribute.due(4))
 	check("상납: 1주 40 · 2주 126 · 3주 176", Tribute.amount(1) == 40 and Tribute.amount(2) == 126 and Tribute.amount(3) == 176, "%d %d" % [Tribute.amount(2), Tribute.amount(3)])
@@ -341,11 +355,11 @@ func _run_state() -> void:
 	var b0 := sr.bought
 	var first: String = sr.offers[0]
 	check("부적 사기", sr.buy_charm(first) and sr.charms == [first] and sr.bought == b0 + 1)
-	sr.charms.assign(["streak", "piggy", "slide", "sniper"])
-	sr.offers.assign(["bullseye"])
-	check("칸이 꽉 차면 못 삼", not sr.can_buy_charm("bullseye"))
+	sr.charms.assign(["combo_up", "piggy", "tough", "star"])
+	sr.offers.assign(["plug"])
+	check("칸이 꽉 차면 못 삼", not sr.can_buy_charm("plug"))
 	var c1 := sr.coins
-	var half := int(Charms.val("streak", "price", 5)) / 2
+	var half := int(Charms.val("combo_up", "price", 5)) / 2
 	check("팔기 = 처음 값 절반", sr.sell_charm(0) == half and sr.coins == c1 + half and sr.charms.size() == 3)
 	# 되돌리기 · 이어 가기 (스냅숏)
 	var ur := RunState.new(4)

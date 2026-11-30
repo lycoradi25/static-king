@@ -69,6 +69,8 @@ static func up_tribe(rs: RunState, look: String) -> bool:
 	rs.stacks["tribe"] = t
 	return true
 
-## 릴 그림 (단말기 설정 반영)
+## 릴 그림 (단말기 설정 + 부적 반영)
 static func symbols(rs: RunState) -> Array:
-	return Slot.symbols(rs, rs.stacks.get("odds", {}), float(rs.stacks.get("stars", 0)), -float(rs.stacks.get("queen_cut", 0.0)))
+	var qx := -float(rs.stacks.get("queen_cut", 0.0)) - 0.5 * Charms.total(rs, "queen_ward")
+	qx = maxf(qx, 0.25 - Slot.queen_w(rs))
+	return Slot.symbols(rs, rs.stacks.get("odds", {}), float(rs.stacks.get("stars", 0)) + Charms.total(rs, "star"), qx)

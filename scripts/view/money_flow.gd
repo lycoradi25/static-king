@@ -33,7 +33,7 @@ func capture(to: int, cap: String, mover: String) -> void:
 	g.caps_n += 1
 	if Pieces.look(cap) != "p":
 		g.trophies += 1
-	pay(to, "", maxi(1, Pieces.value(cap)))
+	pay(to, "", maxi(1, Pieces.value(cap)) + Charms.total(g.run, "bounty"))
 	if g.logging:
 		g.ev_log.append({"k": "cap", "v": Pieces.value(cap), "mover": mover, "moves": g.moves_used})
 
@@ -43,7 +43,7 @@ func tactics(before: Board, m: String) -> void:
 	var k := 0
 	for t in Tactics.after_move(before, g.board, m, cost, g.tactics_seen):
 		g.mission.on_tactic(t[0], t[2])
-		pay(int(t[2]), T.s(str(t[0])), int(t[1]), 0.2 * (k + 1))
+		pay(int(t[2]), T.s(str(t[0])), int(t[1]) * maxi(1, Charms.total(g.run, "tactician")), 0.2 * (k + 1))
 		k += 1
 
 ## 돈을 줌 (대국 내기) + 뜨는 글 · 소리

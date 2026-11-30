@@ -42,8 +42,9 @@ func begin(_fresh: bool = true) -> void:
 	rng.seed = rs.rng.randi()
 	pb = Pinball.new(rng.randi())
 	g.mission.new_week_if_needed()
-	syms = Odds.symbols(rs)
+	syms = _syms()
 	pb.tribe = Odds.tribe(rs).duplicate()
+	pb.mods = _mods()
 	reels = []
 	judge = {}
 	reel_t = 9.0
@@ -60,20 +61,26 @@ func begin(_fresh: bool = true) -> void:
 	# 레버: 공짜 2 + 어제 대국 버티기 (20 · 40수)
 	free_left = int(n("day", "free_levers", 2))
 	for m in Pinball.num_s("day", "survive", "20,40").split(","):
-		if g.last_moves >= int(m):
+		if g.last_moves >= int(m) - Charms.total(rs, "survivor"):
 			free_left += 1
 	# 주간 미션 성공마다 레버 +1 (다음 날 한 번)
-	free_left += int(rs.stacks.get("lever_bonus", 0))
+	free_left += int(rs.stacks.get("lever_bonus", 0)) + Charms.total(rs, "regular")
 	rs.stacks.erase("lever_bonus")
 	free_left = mini(free_left, int(n("day", "max_levers", 5)))
 	# 공: 3 + 어제 잡은 기계 기물 (폰 빼고) 트로피
-	balls_total = int(n("day", "balls", 3)) + mini(g.trophies, int(n("day", "trophy_max", 5)))
+	balls_total = int(n("day", "balls", 3)) + mini(g.trophies, int(n("day", "trophy_max", 5))) + Charms.total(rs, "ball_plus") + Charms.total(rs, "cursed_dice")
 	balls_left = balls_total
 	# 기계 구멍 · 잡혀 간 내 기물 (장애물)
-	pb.dig_holes(hole_count())
+	pb.dig_holes(maxi(0, hole_count() - Charms.total(rs, "plug")) + (2 if Charms.has(rs, "cursed_dice") else 0))
 	var lost := g.lost_codes.duplicate()
 	lost.sort_custom(func(a: String, b: String) -> bool: return Pieces.value(a) + Pieces.tier(a) > Pieces.value(b) + Pieces.tier(b))
-	pb.scatter_obstacles(lost.slice(0, int(n("day", "obstacles", 3)) + g.resign_extra))
+	pb.scatter_obstacles(lost.slice(0, maxi(0, int(n("day", "obstacles", 3)) + g.resign_extra - Charms.total(rs, "cleaner"))))
+	# 이자 (부적): 아침마다 가진 돈 10원당 +1
+	if _fresh and Charms.has(rs, "interest"):
+		var it := mini(Charms.total(rs, "interest"), rs.coins / 10)
+		if it > 0:
+			rs.add(it)
+			g.fx.emit("charm", {"hits": Charms.slots_of(rs, "interest"), "labels": ["+%d" % it], "delay": 0.8})
 	shown = pb.pieces.duplicate(true)
 	g.board = Board.from_fen("8/8/8/8/8/8/8/8 w - - 0 1")
 	g.last_move = ""
@@ -98,8 +105,18 @@ func hole_count() -> int:
 func refresh() -> void:
 	if pb == null:
 		return
-	syms = Odds.symbols(g.run)
+	syms = _syms()
 	pb.tribe = Odds.tribe(g.run).duplicate()
+	pb.mods = _mods()
+
+## 릴 그림 (단말기 + 부적: 행운의 별 · 부적 거울)
+func _syms() -> Array:
+	return Odds.symbols(g.run)
+
+func _mods() -> Dictionary:
+	var rs := g.run
+	return {"tough": Charms.total(rs, "tough"), "pawn": Charms.total(rs, "piggy"), "combo": Charms.total(rs, "combo_up"),
+		"queen": Charms.total(rs, "queen_ball"), "safety": Charms.total(rs, "safety")}
 
 func max_levers() -> int:
 	return int(n("day", "max_levers", 5))
@@ -121,7 +138,7 @@ func pull() -> bool:
 		rs.coins -= Slot.lever_price(paid)
 		paid += 1
 	pulls += 1
-	rs.stacks["jackpot"] = int(rs.stacks.get("jackpot", n("slot", "jackpot_start", 10))) + 1
+	rs.stacks["jackpot"] = int(rs.stacks.get("jackpot", n("slot", "jackpot_start", 10))) + 1 + Charms.total(rs, "jackpot_up")
 	reels = Slot.pull(syms, rng)
 	judge = Slot.judge(reels)
 	reel_t = 0.0
@@ -130,7 +147,7 @@ func pull() -> bool:
 		var s: Dictionary = reels[k]
 		if s["id"] == Slot.QUEEN or s["id"] == Slot.STAR:
 			continue
-		tray.append({"code": str(s["code"]), "gold": k in judge["gold"]})
+		tray.append({"code": str(s["code"]), "gold": k in judge["gold"] or (pulls == 1 and Charms.has(rs, "gilded"))})
 	var tl: String = judge["triple"]
 	if bool(judge["jackpot"]):
 		var jp := int(rs.stacks["jackpot"]) + 2 * Odds.tribe_lv(rs, "k")

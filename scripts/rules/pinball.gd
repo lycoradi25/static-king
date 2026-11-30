@@ -17,6 +17,7 @@ var pieces := {}
 var holes: Array[int] = []
 var flags := {}                  # 오늘 판 전체 효과 (777 같은 갈래 3개): "p" · "b" · "r" · "q"
 var tribe := {}                  # 종족 강화 단계 (갈래 → 1 ~ 5, 확률 단말기)
+var mods := {}                   # 부적: tough 버팀 · pawn 폰 돈 · combo 콤보 최대 · queen 퀸 공 배율 · safety 바닥 받침
 var rng := RandomNumberGenerator.new()
 
 func _init(seed_value: int = 1) -> void:
@@ -46,7 +47,7 @@ static func sq_at(p: Vector2) -> int:
 ## 버팀 횟수 = 갈래 기본 + 강화 단계 (+ 폰 종족 강화)
 func hp_of(code: String) -> int:
 	var lk := Pieces.look(code)
-	var n := int(num("look_" + lk, "hp", 3)) + Pieces.tier(code)
+	var n := int(num("look_" + lk, "hp", 3)) + Pieces.tier(code) + int(mods.get("tough", 0))
 	if lk == "p":
 		n += int(tribe.get("p", 0))
 	return n
@@ -72,7 +73,7 @@ func base_money(pc: Dictionary) -> int:
 	var lk: String = pc["look"]
 	var n := int(num("look_" + lk, "money", 1)) + int(pc["tier"])
 	if lk == "p":
-		n += int(tribe.get("p", 0))
+		n += int(tribe.get("p", 0)) + int(mods.get("pawn", 0))
 		if flags.has("p"):
 			n += int(num("slot", "pawn_bonus", 3))
 	return n
@@ -93,7 +94,8 @@ func drop(x: float) -> Dictionary:
 	var every := int(num("ball", "combo_every", 3))
 	if flags.has("b"):
 		every = maxi(1, every / 2)
-	var cmax := num("ball", "combo_max", 4.0) + 0.5 * int(tribe.get("n", 0))
+	var cmax := num("ball", "combo_max", 4.0) + 0.5 * int(tribe.get("n", 0)) + int(mods.get("combo", 0))
+	var saves := int(mods.get("safety", 0))
 	var promo_y := num("ball", "promo_y", 7.0)
 	var pos := Vector2(clampf(x, r, 8.0 - r), num("ball", "start_y", -0.5))
 	var vel := Vector2(rng.randf_range(-0.3, 0.3), 0.0)
@@ -168,7 +170,7 @@ func drop(x: float) -> Dictionary:
 				if bool(pc["gold"]):
 					mult *= 2.0
 				if promo_t >= 0.0:
-					mult *= 2.0
+					mult *= 2.0 + int(mods.get("queen", 0))
 				if next_x2:
 					mult *= 3.0 if int(tribe.get("q", 0)) > 0 else 2.0
 					next_x2 = false
@@ -194,6 +196,12 @@ func drop(x: float) -> Dictionary:
 			best_t = t
 		if step % REC == 0:
 			path.append(pos)
+		if pos.y > drain and saves > 0:
+			# 받침 (부적): 바닥에서 한 번 튕겨 올림
+			saves -= 1
+			pos.y = drain - 0.05
+			vel = Vector2(rng.randf_range(-2.0, 2.0), -9.5)
+			hits.append({"t": t, "sq": -2, "coins": 0, "broke": false, "pos": pos})
 		if pos.y > drain:
 			end = "drain"
 			path.append(pos)
