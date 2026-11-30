@@ -32,6 +32,9 @@ var _pops: Array = []            # [Label3D, t]
 var _hover := Vector2(-9, -9)    # 판 좌표
 var _drag := {}                  # {"tray": k} | {"sq": i}, "at": 화면 자리, "moved"
 var _drag_node: Node3D
+var _trail: Array = []           # 공 꼬리 (작은 공들)
+var _bits: Array = []            # 깨진 조각 [Node3D, 속도, 시간]
+var _sum: Label3D                # 이번 공 번 돈
 
 func _ready() -> void:
 	position = POS
@@ -92,6 +95,11 @@ func _ready() -> void:
 	_ball.visible = false
 	_ghost = B3.ball(board_root, S * 0.19, Vector3.ZERO, B3.mat(Color(1, 1, 1, 0.35), 0.3))
 	_ghost.visible = false
+	for k in 8:
+		var tb := B3.ball(board_root, S * 0.15 * (1.0 - k * 0.1), Vector3.ZERO, B3.mat(Color(1.0, 0.8, 0.4, 0.5 - k * 0.055), 0.5, 0.0, 1.0))
+		tb.visible = false
+		_trail.append(tb)
+	_sum = B3.label(board_root, "", Vector3(0.25, 0.41, 0.03), 0.04, Color(1.0, 0.85, 0.35))
 	# 꼭대기 전광판
 	var top := B3.box(self, Vector3(0.9, 0.16, 0.14), Vector3(0, 1.94, 0.05), dark)
 	_marquee = B3.label(top, "777", Vector3(0, 0, 0.071), 0.07, Color(1.0, 0.75, 0.3))
@@ -148,8 +156,21 @@ func sync(dt: float) -> void:
 		_rebuild(pf)
 	# 공
 	_ball.visible = pf.spinning()
+	for k in _trail.size():
+		(_trail[k] as Node3D).visible = pf.spinning() and float(pf.ball["t"]) > 0.03 * (k + 1)
 	if pf.spinning():
 		_ball.position = _to_local(PinTv.ball_pos(pf)) + Vector3(0, 0, S * 0.19)
+		var bt := float(pf.ball["t"])
+		for k in _trail.size():
+			var tt := maxf(0.0, bt - 0.035 * (k + 1))
+			(_trail[k] as Node3D).position = _to_local(_pos_at(pf, tt)) + Vector3(0, 0, S * 0.15)
+		var got := 0
+		var hs: Array = pf.ball["res"]["hits"]
+		for j in mini(int(pf.ball["paid"]), hs.size()):
+			got += int(hs[j]["coins"])
+		_sum.text = ("+%d" % got) if got > 0 else ""
+	elif not pf.done():
+		_sum.text = ""
 	_ghost.visible = pf.can_drop() and _hover.y < 0.0 and _hover.y > -1.3 and _hover.x > 0 and _hover.x < 8
 	if _ghost.visible:
 		_ghost.position = _to_local(Vector2(_hover.x, -0.5)) + Vector3(0, 0, S * 0.19)
@@ -159,6 +180,11 @@ func sync(dt: float) -> void:
 		var at: Vector2 = h["pos"]
 		if _bump.has(sq) and is_instance_valid(_bump[sq]):
 			(_bump[sq] as Node3D).scale = Vector3.ONE * 1.35
+		if bool(h["broke"]):
+			# 깨짐: 조각이 튐
+			for b in 6:
+				var bit := B3.box(_fx_root, Vector3(0.012, 0.012, 0.008), _to_local(Pinball.center(sq)) + Vector3(0, 0, 0.03), B3.mat(Color(0.93, 0.88, 0.76)), Vector3(randf() * 90, randf() * 90, 0))
+				_bits.append([bit, Vector3(randf_range(-0.4, 0.4), randf_range(0.1, 0.5), randf_range(0.1, 0.3)), 0.0])
 		if int(h["coins"]) > 0:
 			var lb := B3.label(_fx_root, "+%d" % int(h["coins"]), _to_local(at) + Vector3(0, 0.02, 0.06), 0.04, Color(1.0, 0.85, 0.35))
 			_pops.append([lb, 0.0])
@@ -173,6 +199,14 @@ func sync(dt: float) -> void:
 	for p in _pops.filter(func(x: Array) -> bool: return float(x[1]) >= 0.9):
 		(p[0] as Node).queue_free()
 	_pops = _pops.filter(func(x: Array) -> bool: return float(x[1]) < 0.9)
+	for b in _bits:
+		b[2] = float(b[2]) + dt
+		b[1] = (b[1] as Vector3) + Vector3(0, -1.6, 0) * dt
+		(b[0] as Node3D).position += (b[1] as Vector3) * dt
+		(b[0] as Node3D).rotation.z += dt * 8.0
+	for b in _bits.filter(func(x: Array) -> bool: return float(x[2]) > 0.7):
+		(b[0] as Node).queue_free()
+	_bits = _bits.filter(func(x: Array) -> bool: return float(x[2]) <= 0.7)
 	if _drag_node != null and is_instance_valid(_drag_node):
 		_drag_node.position = _to_local(_hover) + Vector3(0, 0, 0.05)
 
@@ -198,6 +232,13 @@ func _sync_reels(pf: PinballFlow) -> void:
 		var gold: bool = k in pf.judge.get("gold", [])
 		lb.modulate = Color(0.8, 0.1, 0.1) if s["look"] == "Q" else (Color(0.85, 0.55, 0.05) if gold else Color(0.1, 0.08, 0.06))
 		reel.material_override = B3.mat(Color(1.0, 0.9, 0.55) if gold else Color(0.96, 0.94, 0.88), 0.5)
+
+## 공이 t 초에 있던 자리 (판 좌표)
+static func _pos_at(pf: PinballFlow, t: float) -> Vector2:
+	var path: PackedVector2Array = pf.ball["res"]["path"]
+	var f := t * 60.0
+	var k := clampi(int(f), 0, path.size() - 1)
+	return path[k].lerp(path[mini(k + 1, path.size() - 1)], f - int(f))
 
 static func _glyph(s: Dictionary) -> String:
 	if s["look"] == "Q":
