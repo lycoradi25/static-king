@@ -136,5 +136,18 @@ func _init() -> void:
 	_mouse(np, true)
 	_mouse(np, false)
 	check("게시판: 쪽지 누르기 = 미션 바꾸기", str(g.mission.list()[2]["id"]) != before and g.run.coins == 44, "%s %d" % [g.mission.list()[2]["id"], g.run.coins])
+	# 자판기: 캡슐 누르기 = 부적 사기
+	g.run.coins = 100
+	g.run.charms.clear()
+	g.run.offers.assign(["tough", "piggy", "plug"])
+	room.view = "vend"
+	room._blend = 1.0
+	await process_frame
+	await process_frame
+	var cap: MeshInstance3D = room._caps[1][0]
+	var cp := room.cam.unproject_position(cap.global_position)
+	_mouse(cp, true)
+	_mouse(cp, false)
+	check("자판기: 캡슐 누르기 = 돼지 저금통 삼", g.run.charms == ["piggy"], str(g.run.charms))
 	print("RESULT " + ("OK" if fails == 0 else "FAIL %d" % fails))
 	quit(1 if fails > 0 else 0)

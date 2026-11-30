@@ -123,7 +123,7 @@ const S := {
 	"tribe_r": ["벽도 돈 +1", "Walls pay +1"],
 	"tribe_q": ["다음 부딪힘 ×3", "Next hit ×3"],
 	"tribe_k": ["더 높이 · 잭팟 +2", "Higher · jackpot +2"],
-	"vend_soon": ["부적은 지금은 TV 상점에서\n(자판기 준비 중)", "Charms: TV shop for now\n(vending soon)"],
+	"vend_own": ["가진 부적 %d/%d: %s\n(자리 바꾸기 · 팔기 = TV 상점)", "Charms %d/%d: %s\n(reorder · sell = TV shop)"],
 	"wk_title": ["%d주 미션", "Week %d missions"],
 	"wk_ok": ["미션 성공", "Mission"],
 	"wk_reroll": ["쪽지 누르기 = 바꾸기 ●%d", "Click a note = reroll ●%d"],

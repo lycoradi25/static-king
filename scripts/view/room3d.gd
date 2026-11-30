@@ -38,6 +38,10 @@ var term: TermScreen
 var _term_glass: MeshInstance3D
 const TERM_SIZE := Vector2(0.48, 0.36)
 var _week_hint: Label3D
+var _caps: Array = []                # 자판기 캡슐 [MeshInstance3D, Label3D]
+var _vend_re: MeshInstance3D
+var _vend_re_lb: Label3D
+var _vend_info: Label3D
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
@@ -91,7 +95,7 @@ func view_xf(v: String) -> Transform3D:
 			t.origin = tc + Vector3(0, 0, -((TERM_SIZE.y * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))))
 			return t.looking_at(tc, Vector3.UP)
 		"vend":
-			t.origin = Vector3(1.1, 1.25, 1.0)
+			t.origin = Vector3(1.1, 1.3, 0.75)
 			return t.looking_at(Vector3(1.1, 1.1, 2.2), Vector3.UP)
 		"desk":
 			t.origin = Vector3(-0.6, 1.5, 0.15)
@@ -135,6 +139,7 @@ func _process(dt: float) -> void:
 	_update_desk()
 	_update_stickers(dt)
 	_update_board()
+	_update_vend()
 	if game != null:
 		machine.game = game
 		term.game = game
@@ -180,9 +185,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			else:
 				machine.release(cam, e.position)
 			return
-		if e.pressed and (not locked() or view == "board"):
+		if e.pressed and (not locked() or view == "board" or view == "vend"):
 			var o := cam.project_ray_origin(e.position)
 			var d := cam.project_ray_normal(e.position)
+			if view == "vend" and arrived() and game != null and _vend_click(o, d):
+				return
 			# 뒤 벽 게시판 쪽지 = 미션 바꾸기 (게시판 앞에서)
 			if view == "board" and arrived() and game != null:
 				for k in _notes.size():
@@ -324,11 +331,63 @@ func _build_back() -> void:
 	tbox.add_child(_term_glass)
 	B3.box(root, Vector3(0.7, 0.75, 0.5), Vector3(0.0, 0.375, -1.8), B3.mat(Color(0.3, 0.2, 0.12)))
 	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.1, 0.9, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
-	B3.box(vend, Vector3(0.5, 0.8, 0.01), Vector3(0, 0.25, 0.28), B3.mat(Color(0.7, 0.85, 0.9, 0.45), 0.1))
-	for k in 9:
-		B3.ball(vend, 0.06, Vector3(-0.15 + (k % 3) * 0.15, 0.45 - (k / 3) * 0.2, 0.3), B3.mat(Color.from_hsv(k / 9.0, 0.6, 0.95), 0.3))
-	B3.label(vend, T.s("back_vend"), Vector3(0, 0.75, 0.28), 0.05, Color(1, 0.95, 0.8))
-	B3.label(vend, T.s("vend_soon"), Vector3(0, -0.3, 0.28), 0.03, Color(1, 0.95, 0.8))
+	B3.box(vend, Vector3(0.6, 1.05, 0.01), Vector3(0, 0.2, 0.278), B3.mat(Color(0.08, 0.06, 0.05)))
+	B3.label(vend, T.s("back_vend"), Vector3(0, 0.8, 0.28), 0.06, Color(1, 0.95, 0.8))
+	# 캡슐 3개 (상점에 나온 부적) · 다시 채우기 · 가진 부적 칸
+	for k in 3:
+		var cap := B3.ball(vend, 0.075, Vector3(-0.19 + k * 0.19, 0.5, 0.3), B3.mat(Color.from_hsv(k / 3.0, 0.55, 0.95), 0.3))
+		var lb := B3.label(vend, "", Vector3(-0.19 + k * 0.19, 0.36, 0.29), 0.022, Color(1, 0.95, 0.85))
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lb.width = 0.17 / lb.pixel_size
+		_caps.append([cap, lb])
+	_vend_re = B3.box(vend, Vector3(0.22, 0.07, 0.02), Vector3(0, 0.17, 0.29), B3.mat(Color(0.95, 0.75, 0.3), 0.4))
+	_vend_re_lb = B3.label(_vend_re, "", Vector3(0, 0, 0.011), 0.03, Color(0.15, 0.08, 0.03))
+	_vend_info = B3.label(vend, "", Vector3(0, -0.12, 0.29), 0.024, Color(1, 0.95, 0.8))
+	_vend_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_vend_info.width = 0.55 / _vend_info.pixel_size
+
+## 자판기: 캡슐 = 상점에 나온 부적 (누르면 삼) · 다시 채우기 · 가진 부적
+func _update_vend() -> void:
+	if game == null:
+		return
+	var rs := game.run
+	for k in _caps.size():
+		var cap: MeshInstance3D = _caps[k][0]
+		var lb: Label3D = _caps[k][1]
+		cap.visible = k < rs.offers.size()
+		if cap.visible:
+			var id := rs.offers[k]
+			lb.text = "%s\n%s\n● %d" % [Charms.name_of(id, T.lang), Charms.desc(rs, id, -1, T.lang), rs.charm_price(id)]
+			lb.modulate = Color(1, 0.95, 0.85) if rs.can_buy_charm(id) else Color(0.6, 0.55, 0.5)
+			cap.material_override = B3.mat(CharmView.group_color(id), 0.3)
+		else:
+			lb.text = ""
+	_vend_re_lb.text = "↻ ● %d" % rs.reroll_price()
+	var own: Array[String] = []
+	for id in rs.charms:
+		own.append(Charms.name_of(id, T.lang))
+	_vend_info.text = T.s("vend_own") % [rs.charms.size(), rs.slots, ", ".join(own)]
+
+func _vend_click(o: Vector3, d: Vector3) -> bool:
+	var rs := game.run
+	for k in _caps.size():
+		var cap: MeshInstance3D = _caps[k][0]
+		if cap.visible and (cap.global_transform * cap.get_aabb()).grow(0.02).intersects_ray(o, d) != null and k < rs.offers.size():
+			if game.state == Game.St.SHOP:
+				game.press("charm:" + rs.offers[k])
+			else:
+				_buy(rs.offers[k])
+			return true
+	if (_vend_re.global_transform * _vend_re.get_aabb()).intersects_ray(o, d) != null:
+		if rs.reroll():
+			game.fx.emit("sfx", {"k": "static"})
+		return true
+	return false
+
+func _buy(id: String) -> void:
+	if game.run.buy_charm(id):
+		game.fx.emit("sfx", {"k": "charm"})
+		game.fx.emit("charm", {"hits": [game.run.charms.size() - 1], "labels": ["NEW"]})
 
 ## 게시판: 이번 주 미션 5장 (빨강 = 필수 · 초록 = 성공) · 지금까지 / 필요
 func _update_board() -> void:
