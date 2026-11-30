@@ -391,13 +391,22 @@ func _store() -> void:
 	check("뇌물: 강화 기물이 처음 기물로", up >= 0 and Pieces.tier(hf.sq[up]) == 0, str(up))
 	# 사기 값
 	var cr := RunState.new(1)
-	check("사기 값: 잡음 4 → 8 → 16", Store.cheat_price(cr, "jam", 0) == 4 and Store.cheat_price(cr, "jam", 2) == 16)
+	check("사기 값: 무르기 3 → 6 → 12", Store.cheat_price(cr, "undo", 0) == 3 and Store.cheat_price(cr, "undo", 2) == 12)
 	check("묻기는 싸게: 1 → 2 → 3", Store.cheat_price(cr, "ask", 0) == 1 and Store.cheat_price(cr, "ask", 2) == 3)
-	check("매수 퀸 = 9 × 3", Store.cheat_price(cr, "bribe", 0, 9) == 27)
+	cr.coins = 100
+	var cards_ok := Store.buy(cr, "jam") and Store.buy(cr, "jam") and Store.buy(cr, "jam") and Store.why_not(cr, "jam") == "full"
+	check("카드: 잡음 3장까지", cards_ok and int(cr.cards["jam"]) == 3 and cr.coins == 100 - 18, "%s %d" % [cr.cards, cr.coins])
 	cr.charms.assign(["accomplice"])
-	check("공범: 사기 -1", Store.cheat_price(cr, "jam", 0) == 3)
+	check("공범: 사기 -1", Store.cheat_price(cr, "undo", 0) == 2)
 	cr.hard = true
-	check("하드 ×1.5", Store.cheat_price(cr, "jam", 0) == 5)
+	check("하드 ×1.5", Store.cheat_price(cr, "undo", 0) == 4)
+	# 내기 (돈 기계)
+	var br := RunState.new(1)
+	br.coins = 10
+	check("내기: 걸면 판돈이 빠지고 한 종류에 하나", Store.bet(br, "bet_file", "e", 5) and br.coins == 5 and not Store.bet(br, "bet_file", "d", 2))
+	check("내기: 배당 · 갈래", Store.pay_of("bet_file", "e") == 6 and Store.pay_of("bet_first", "big") == 8 and Store.first_cat("n") == "minor" and Store.first_cat("q") == "big")
+	var bs := Store.on_start(br)
+	check("내기: 판 시작에 꺼냄", (bs["bets"] as Dictionary).has("bet_file") and br.bets.is_empty())
 	# 새 부적
 	var ch := RunState.new(1)
 	ch.charms.assign(["execute", "turncoat"])

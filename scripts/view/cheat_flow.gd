@@ -1,6 +1,7 @@
 class_name CheatFlow
 extends RefCounted
-## 판 중 사기 버튼 (data/store.cfg kind=cheat): 잡음 · 무르기 · 묻기 · 얼리기 · 매수 · 예언 + 가게의 되감기 테이프.
+## 판 중 사기: 돈 내는 무르기 · 묻기 + 돈 기계에서 사 둔 카드 (잡음 · 얼리기 · 매수) + 되감기 테이프.
+## (11-30 사용자 "이 화면은 체스 기물 사고 강화+수 무르기 등 간단한 조작 정도만 하고 돈 관련은 다른 텝에")
 ## (11-30 사용자 "상대 스톡피쉬가 업그레이드 기물을 너무 잘써 … 플레이어가 돈으로 사기를 칠 수 있는 요소를 더 만들자")
 ## 값은 Store.cheat_price (한 판 안에서 쓸 때마다 오름). 쓴 돈은 money.spent (위조지폐) · 관객 +1.
 
@@ -38,12 +39,22 @@ func can(id: String) -> bool:
 	if id != "ask" and not g.bonus.is_empty():
 		return false
 	match id:
-		"jam": return not jam and g.run.coins >= price(id)
 		"undo": return not hist.is_empty() and int(hist.back()["coins"]) >= price(id)
 		"ask": return hint == "" and g.engine.available() and g.run.coins >= price(id)
-		"bribe": return g.run.coins >= price(id, 1)
-		"prophecy": return call_sq < 0 and g.run.coins >= price(id)
-	return g.run.coins >= price(id)
+		"jam": return not jam and has_card(id)
+	return has_card(id)
+
+## 카드 (돈 기계에서 사 둠): 종류마다 한 판에 한 번
+func has_card(id: String) -> bool:
+	return int(g.run.cards.get(id, 0)) > 0 and int(uses.get(id, 0)) == 0
+
+func _use_card(id: String) -> void:
+	g.run.cards[id] = int(g.run.cards[id]) - 1
+	if int(g.run.cards[id]) <= 0:
+		g.run.cards.erase(id)
+	uses[id] = 1
+	g.money.viewers += 1
+	g.fx.emit("sfx", {"k": "click"})
 
 func press(id: String) -> void:
 	if aim == id:
@@ -56,7 +67,7 @@ func press(id: String) -> void:
 		return
 	match id:
 		"jam":
-			_pay(id)
+			_use_card(id)
 			jam = true
 			g.fx.emit("static", {"amt": 1.0})
 			g.fx.emit("shake", {"amt": 8.0})
@@ -85,14 +96,15 @@ func aim_click(i: int) -> void:
 		return
 	match id:
 		"freeze":
-			if not _pay(id):
-				return
+			_use_card(id)
 			Monsters._freeze(g.board, i)
 			g.fx.emit("pop", {"sq": i, "text": T.s("freeze_done")})
 			g.fx.emit("glow", {"amt": 0.5})
 		"bribe":
-			if not _pay(id, Pieces.value(p)):
+			if Pieces.value(p) > int(Store.rule("bribe_max_value", 5)):
+				g.fx.emit("pop", {"sq": i, "text": T.s("too_big")})
 				return
+			_use_card(id)
 			g.board.sq[i] = p.to_upper()
 			var m: Dictionary = g.board.meta.get(i, {})
 			m["turncoat"] = true

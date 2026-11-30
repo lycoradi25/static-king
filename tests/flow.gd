@@ -68,16 +68,17 @@ func _init() -> void:
 	var c0 := g.run.coins
 	g.press("cheat:undo")
 	check("무르기: e2 폰이 돌아옴 · 3원", g.board.sq[Board.name_to_sq("e2")] == "P" and g.run.coins == c0 - 3 and g.moves_used == 0, "%d %d" % [g.run.coins, g.moves_used])
+	g.run.cards = {"freeze": 1, "bribe": 1, "jam": 1}
 	g.press("cheat:freeze")
 	check("얼리기: 고르는 중", g.cheat.aim == "freeze")
 	g.click_square(Board.name_to_sq("g8"))
 	check("얼리기: g8 묶임", Board.name_to_sq("g8") in g.board.flags.get("frozen", []))
 	g.press("cheat:bribe")
 	g.click_square(Board.name_to_sq("b8"))
-	check("매수: b8 나이트가 내 편 · 값 3×3", g.board.sq[Board.name_to_sq("b8")] == "N" and g.cheat.uses.get("bribe", 0) == 1)
+	check("매수 카드: b8 나이트가 내 편", g.board.sq[Board.name_to_sq("b8")] == "N" and g.cheat.uses.get("bribe", 0) == 1)
 	g.press("cheat:jam")
 	check("잡음: 켜짐", g.cheat.jam)
-	check("사기에 쓴 돈 · 관객", g.money.spent == 3 + 3 + 9 + 4 and g.money.viewers == 4, "%d %d" % [g.money.spent, g.money.viewers])
+	check("사기에 쓴 돈 · 관객", g.money.spent == 3 and g.run.cards.is_empty() and g.money.viewers == 4, "%d %d" % [g.money.spent, g.money.viewers])
 	g.mods["rewind"] = 1
 	g.cheat.push_hist()
 	g.board = Board.from_fen("k7/8/8/8/8/8/5PPP/r5K1 w - - 0 1")
@@ -88,6 +89,17 @@ func _init() -> void:
 	g.press("tab_store")
 	g.press("ibuy:merc")
 	check("가게: 용병 → 판에 d3 폰", g.shop_tab == "store" and g.board.sq[Board.name_to_sq("d3")] == "P", "%s %s %d" % [g.shop_tab, g.board.sq[Board.name_to_sq("d3")], g.run.mercs])
+	# 내기 (돈 기계): 상점에서 걸면 다음 판에 걸려 있음
+	var c1 := g.run.coins
+	g.press("stake:5")
+	g.press("bet:bet_check:me")
+	check("내기: 판돈이 빠짐", g.run.coins == c1 - 5 and g.run.bets.has("bet_check"), "%d %s" % [g.run.coins, g.run.bets])
+	g.press("view")
+	check("돈 기계로 넘김", g.view == "money")
+	g.press("view")
+	check("TV 로 돌아옴", g.view == "tv")
+	g.start_stage()
+	check("내기: 판에 걸림", g.money.bets.has("bet_check") and g.run.bets.is_empty())
 	# 이어 하기: 상점을 열면 저장 → 새로 켜면 첫 화면에서 그 상점으로
 	g.run = RunState.new(5)
 	g.run.games = 4

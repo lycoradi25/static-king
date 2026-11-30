@@ -44,6 +44,12 @@ func press(id: String) -> void:
 	if id == "lang":
 		T.lang = 1 - T.lang
 		return
+	if id == "view":
+		# 돈 기계 ↔ TV (11-30 사용자 "파칭코 머신같은걸 오른쪽에 둬서 화면 전환이 되게")
+		if can_view():
+			g.view = "tv" if g.view == "money" else "money"
+			g.fx.emit("sfx", {"k": "static"})
+		return
 	var rs := g.run
 	match g.state:
 		Game.St.BOOT:
@@ -107,6 +113,9 @@ func start_hard(carry: Dictionary) -> void:
 
 ## ESC · 우클릭: 열린 것을 하나씩 닫음 (11-30 사용자 "esc로 창 나간다거나")
 func back() -> void:
+	if g.view == "money":
+		g.view = "tv"
+		return
 	match g.state:
 		Game.St.SHOP:
 			if g.shop.back():
@@ -139,3 +148,7 @@ func key_next() -> void:
 ## 엔딩을 봤나 (= 하드 모드가 열림)
 func hard_unlocked() -> bool:
 	return Save.get_flag("cleared") or Save.get_flag("hard_cleared")
+
+## 돈 기계로 넘어갈 수 있나 (켜기 · 소개 · 엔딩에는 안 됨)
+func can_view() -> bool:
+	return g.state in [Game.St.SHOP, Game.St.PLAY, Game.St.THINK, Game.St.RESULT]

@@ -11,7 +11,8 @@ var last_lost := {}          # 방금 잃은 내 기물 {"v": 값, "at": 수} (�
 var safe_from := 0           # 마지막으로 기물을 잃은 수 (무사고)
 var insured := false         # 기물 보험을 이미 받았나
 var wagered := false         # 판돈을 이미 받았나
-var back := 0                # 지고 돌려받은 돈 (주식 · 위조지폐 · 관객) — 결과 화면
+var back := 0                # 지고 돌려받은 돈 (주식 · 위조지폐 · 관객 · 내기) — 결과 화면
+var bets := {}               # 이번 판 내기 {종류: [고른 것, 건 돈]} (돈 기계에서 걸어 둠)
 
 func _init(game: Game) -> void:
 	g = game
@@ -24,10 +25,11 @@ func reset() -> void:
 	insured = false
 	wagered = false
 	back = 0
+	bets = {}
 
 ## 무르기용
 func snap() -> Dictionary:
-	return {"viewers": viewers, "spent": spent, "last_lost": last_lost.duplicate(), "safe_from": safe_from, "insured": insured, "wagered": wagered}
+	return {"viewers": viewers, "spent": spent, "last_lost": last_lost.duplicate(), "safe_from": safe_from, "insured": insured, "wagered": wagered, "bets": bets.duplicate(true)}
 
 func unsnap(d: Dictionary) -> void:
 	viewers = d["viewers"]
@@ -36,6 +38,7 @@ func unsnap(d: Dictionary) -> void:
 	safe_from = d["safe_from"]
 	insured = d["insured"]
 	wagered = d["wagered"]
+	bets = (d["bets"] as Dictionary).duplicate(true)
 
 ## 판 시작 돈 (이자 · 진화의 표): 저금한 돈으로 셈 (지면 안 잃음)
 func on_start() -> void:
@@ -77,6 +80,8 @@ func capture(to: int, cap: String, mover: String, mult: int, again: bool) -> voi
 	if g.logging:
 		g.ev_log.append({"k": "cap", "v": v, "mover": mover, "look": Pieces.look(mover), "moves": g.moves_used, "again": again, "eval": g.eval_target})
 	g.caps_n += 1
+	if g.caps_n == 1 and bets.has("bet_first"):
+		_settle("bet_first", Store.first_cat(cap) == str(bets["bet_first"][0]), to)
 	var c := Charms.capture(g.run, v, {"mover": mover, "look": Pieces.look(mover), "moves": g.moves_used, "again": again, "k": g.caps_n, "eval": g.eval_target,
 		"up": Pieces.tier(cap) > 0, "turn": turn, "refund": refund})
 	pay(to, "", c["n"], 0.0, c["hits"], c["labels"])
@@ -195,3 +200,45 @@ func on_loss() -> void:
 	if rs.games == 1 and not rs.hard:
 		g.comfort = maxi(0, int(rs.cfg("first_comfort", 5)) - rs.coins)
 		rs.coins += g.comfort
+
+# ---------- 내기 (돈 기계, 11-30) ----------
+## 맞으면 건 돈 × 배수 (큰손 ×), 틀리면 사라짐. safe = 판이 끝난 뒤 (지는 돈에 안 섞임)
+func _settle(id: String, ok: bool, sq_i: int = -1, safe: bool = false) -> void:
+	var b: Array = bets[id]
+	bets.erase(id)
+	if not ok:
+		g.fx.emit("pop", {"sq": sq_i, "text": "%s ✕" % Store.name_of(id, T.lang), "delay": 0.3})
+		return
+	var n := int(b[1]) * Store.pay_of(id, str(b[0])) * Charms.roller_mul(g.run)
+	viewers += 1
+	if safe:
+		g.run.add(n)
+		back += n
+		g.fx.emit("pop", {"sq": sq_i, "text": "%s +%d" % [Store.name_of(id, T.lang), n], "delay": 0.5})
+		g.fx.emit("sfx", {"k": "win", "delay": 0.5})
+	else:
+		pay(sq_i, Store.name_of(id, T.lang), n, 0.3, Charms.slots_of(g.run, "highroller"), [])
+	g.fx.emit("glow", {"amt": 1.0})
+
+## 체크가 났음 (mine = 내가 함)
+func on_check(mine: bool) -> void:
+	if bets.has("bet_check"):
+		_settle("bet_check", str(bets["bet_check"][0]) == ("me" if mine else "machine"))
+
+## 내 수마다: 버틸 수 내기
+func on_my_move() -> void:
+	if bets.has("bet_moves") and g.moves_used >= int(bets["bet_moves"][0]):
+		_settle("bet_moves", true)
+
+## 판 끝: 킹 열 · 남은 내기 정리 (이기면 버틸 수는 맞음)
+func settle_end(white_won: bool, reason: String) -> void:
+	if bets.has("bet_file"):
+		var ok := false
+		if reason == "mated":
+			var k := g.board.king_sq(not white_won)
+			ok = k >= 0 and "abcdefgh"[k % 8] == str(bets["bet_file"][0])
+		_settle("bet_file", ok, -1, true)
+	if bets.has("bet_moves"):
+		_settle("bet_moves", white_won, -1, true)
+	for id in bets.keys():
+		_settle(id, false)

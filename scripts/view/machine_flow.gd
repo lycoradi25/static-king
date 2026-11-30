@@ -71,6 +71,7 @@ func machine_move(m: String, ev: float, mate: int) -> void:
 	var prev := g.eval_target
 	g.eval_mate = mate
 	g.eval_target = ev
+	g.eval_hist.append(ev)
 	# 평가가 크게 움직임 → 기계 분노 · 공매도
 	if g.moves_used > 1:
 		g.money.swing(prev, ev)

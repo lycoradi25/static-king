@@ -102,6 +102,7 @@ func _press(id: String) -> void:
 			var before4 := rs.snapshot()
 			if rs.reroll():
 				undo.append(before4)
+				g.fx.emit("lever", {})
 				g.fx.emit("sfx", {"k": "click"})
 				g.fx.emit("static", {"amt": 0.4})
 		"slot":
@@ -112,9 +113,6 @@ func _press(id: String) -> void:
 				g.fx.emit("glow", {"amt": 0.5})
 		"tab_charm", "tab_store":
 			g.shop_tab = id.substr(4)
-			g.shop_sel = -1
-			g.tree_root = ""
-			g.tree_node = ""
 		"continue":
 			g.fuse = {}
 			undo.clear()
@@ -137,6 +135,17 @@ func _press(id: String) -> void:
 				if rs.sell_charm(int(id.substr(5))) >= 0:
 					undo.append(before3)
 					g.fx.emit("sfx", {"k": "coin"})
+			elif id.begins_with("mtab:"):
+				g.money_tab = id.substr(5)
+			elif id.begins_with("stake:"):
+				g.bet_stake = int(id.substr(6))
+			elif id.begins_with("bet:"):
+				var bp := id.split(":")
+				var before7 := rs.snapshot()
+				if Store.bet(rs, bp[1], bp[2], g.bet_stake):
+					undo.append(before7)
+					g.fx.emit("sfx", {"k": "coin"})
+					g.fx.emit("glow", {"amt": 0.4})
 			elif id.begins_with("isel:"):
 				g.store_sel = id.substr(5)
 			elif id.begins_with("ibuy:"):

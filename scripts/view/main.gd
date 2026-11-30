@@ -7,6 +7,7 @@ extends Node2D
 var room: Room
 var vp: SubViewport
 var screen: TvScreen
+var money_screen: MoneyScreen    # 오른쪽 돈 기계 화면 (11-30)
 var game: Game
 var sfx: Sfx
 var dust: CPUParticles2D
@@ -33,18 +34,31 @@ func _ready() -> void:
 	screen = TvScreen.new()
 	vp.add_child(screen)
 	room.setup(vp)
+	var vp2 := SubViewport.new()
+	vp2.size = Vector2i(int(Cabinet.DISP.x), int(Cabinet.DISP.y))
+	vp2.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp2.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	add_child(vp2)
+	money_screen = MoneyScreen.new()
+	vp2.add_child(money_screen)
+	room.setup_money(vp2)
 	_make_dust(layer)
 	sfx = Sfx.new()
 	add_child(sfx)
 	game = Game.new()
 	add_child(game)
 	screen.game = game
+	money_screen.game = game
 	game.fx.connect(_on_fx)
 	if OS.is_debug_build() and _args.has("shot"):
 		_shot_flow()
 
 func _process(_dt: float) -> void:
 	room.coins = game.run.coins
+	room.can_pan = game.menu.can_view()
+	if not room.can_pan:
+		game.view = "tv"
+	room.pan_to = 1.0 if game.view == "money" else 0.0
 	room.run = game.run
 	room.note = ("기계를 이겨라\n도전 %d" if T.lang == 0 else "BEAT IT\nTRY %d") % game.run.games
 
@@ -72,6 +86,10 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 		"static": room.noise = maxf(room.noise, d.get("amt", 0.8))
 		"glow": room.glow = maxf(room.glow, d.get("amt", 1.0))
 		"flash": screen.flash = 1.0
+		"lever":
+			room.lever = 1.0
+			money_screen.spin = 0.6
+			sfx.play("static")
 		"pop":
 			var dl: float = d.get("delay", 0.0)
 			if dl > 0.0:
@@ -106,10 +124,24 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 ## 마우스: 왼쪽 = 누르기 · 끌기 · 두 번 누르기 (트리에서 사기), 오른쪽 = 닫기 (ESC 와 같음)
 ## 키: ESC 닫기 · 스페이스/엔터 다음으로 · Z/백스페이스 되돌리기 (상점) · F11 전체 화면 (11-30 사용자 "편의성 개선하자")
 func _unhandled_input(e: InputEvent) -> void:
+	var on_money := room.pan > 0.5
 	if e is InputEventMouseMotion:
 		room.mouse = e.position
-		screen.motion(room.screen_to_content(e.position))
-	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if on_money:
+			money_screen.motion(Cabinet.to_content(room, e.position))
+		else:
+			screen.motion(room.screen_to_content(e.position))
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed and room.can_pan and Cabinet.arrow_rect(room).has_point(e.position):
+		game.press("view")
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed and on_money:
+		# 돈 기계: 레버 = 다시 뽑기 · 화면 = 버튼
+		if Cabinet.lever_rect(room).grow(10).has_point(e.position) and game.state == Game.St.SHOP:
+			game.press("reroll")
+		else:
+			var mp := Cabinet.to_content(room, e.position)
+			if mp.x >= 0 and mp.y >= 0 and mp.x <= Cabinet.DISP.x and mp.y <= Cabinet.DISP.y:
+				money_screen.click(mp)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not on_money:
 		var p := room.screen_to_content(e.position)
 		if not e.pressed:
 			screen.release(p)
@@ -124,6 +156,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				w.mode = Window.MODE_FULLSCREEN if w.mode != Window.MODE_FULLSCREEN else Window.MODE_WINDOWED
 			KEY_ESCAPE:
 				game.back()
+			KEY_TAB:
+				game.press("view")
 			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
 				game.key_next()
 			KEY_Z, KEY_BACKSPACE:
@@ -190,6 +224,22 @@ func _shot_flow() -> void:
 			# --tab=store (가게 칸) · --isel=stock (가게에서 누른 것)
 			game.shop_tab = str(_args.get("tab", "charm"))
 			game.store_sel = str(_args.get("isel", ""))
+		# --cards=jam:2,freeze:1 (돈 기계에서 산 카드) · --bets=bet_check:me:5 (걸어 둔 내기)
+		for pair in str(_args.get("cards", "")).split(",", false):
+			var cb := pair.split(":")
+			game.run.cards[cb[0]] = int(cb[1])
+		for pair in str(_args.get("bets", "")).split(",", false):
+			var bb := pair.split(":")
+			if scene == "shop":
+				game.run.bets[bb[0]] = [bb[1], int(bb[2])]
+			else:
+				game.money.bets[bb[0]] = [bb[1], int(bb[2])]
+		# --view=money (돈 기계 화면) · --mtab=slot|bet|store
+		if _args.get("view", "") == "money":
+			game.view = "money"
+			game.money_tab = str(_args.get("mtab", "slot"))
+			room.pan = 1.0
+			room.pan_to = 1.0
 		# --aim=freeze (적 기물 고르는 중) · --hint=g1f3 (묻기 답)
 		if _args.has("aim"):
 			game.cheat.aim = str(_args["aim"])

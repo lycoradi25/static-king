@@ -36,7 +36,7 @@ static func name_of(id: String, lang: int) -> String:
 static func desc(id: String, lang: int) -> String:
 	var t := str(val(id, "desc" if lang == 0 else "desc_en", ""))
 	match id:
-		"bribe": return t % int(val("bribe", "price", 3))
+		"bribe": return t % int(rule("bribe_max_value", 5))
 		"prophecy": return t % int(rule("prophecy_mul", 4))
 		"insure": return t % int(rule("insure_mul", 3))
 		"wager": return t % [int(rule("wager_moves", 35)), int(rule("wager_mul", 3))]
@@ -49,8 +49,6 @@ static func desc(id: String, lang: int) -> String:
 ## uses = 이번 판에 쓴 횟수 · value = 매수할 기물 값
 static func cheat_price(rs: RunState, id: String, uses: int, value: int = 0) -> int:
 	var p := float(val(id, "price", 1))
-	if id == "bribe":
-		p *= maxi(1, value)
 	match str(val(id, "grow", "double")):
 		"double": p *= pow(2.0, uses)
 		"add": p *= uses + 1
@@ -65,7 +63,7 @@ static func aims(id: String) -> bool:
 ## 지금 상점에 보일 것 (조건이 맞는 것만)
 static func shelf(rs: RunState) -> Array[String]:
 	var out: Array[String] = []
-	for id in of_kind("item") + of_kind("keep"):
+	for id in of_kind("card") + of_kind("item") + of_kind("keep"):
 		if bool(val(id, "need_up", false)) and _best_upgrade(rs) < 0:
 			continue
 		if bool(val(id, "need_next", false)) and (not rs.hard or rs.enemy_next.is_empty()):
@@ -93,6 +91,9 @@ static func why_not(rs: RunState, id: String, eval_cp: float = 0.0) -> String:
 		"stock":
 			if rs.stock >= stock_cap(rs):
 				return "full"
+		"jam", "freeze", "bribe":
+			if int(rs.cards.get(id, 0)) >= int(rule("card_max", 3)):
+				return "full"
 		"loan":
 			if rs.debt > 0:
 				return "have"
@@ -112,6 +113,7 @@ static func buy(rs: RunState, id: String, eval_cp: float = 0.0) -> bool:
 	rs.coins -= item_price(rs, id, eval_cp)
 	match id:
 		"stock": rs.stock += 1
+		"jam", "freeze", "bribe": rs.cards[id] = int(rs.cards.get(id, 0)) + 1
 		"loan":
 			rs.coins += int(rule("loan", 30))
 			rs.debt = int(rule("loan_owe", 36))
@@ -142,7 +144,8 @@ static func _merc_square(rs: RunState) -> int:
 static func on_start(rs: RunState) -> Dictionary:
 	var m := rs.mods.duplicate()
 	rs.mods.clear()
-	var r := {"mods": m, "paid": 0, "missed": false, "upgraded": false}
+	var r := {"mods": m, "bets": rs.bets.duplicate(true), "paid": 0, "missed": false, "upgraded": false}
+	rs.bets.clear()
 	if rs.debt > 0:
 		var pay := mini(int(rule("loan_pay", 12)), rs.debt)
 		if rs.coins >= pay:
@@ -186,3 +189,42 @@ static func _best_upgrade(rs: RunState) -> int:
 		if best < 0 or Pieces.value(str(rs.enemy[i])) > Pieces.value(str(rs.enemy[best])):
 			best = i
 	return best
+
+# ---------- 내기 (돈 기계, 11-30) ----------
+static func bets() -> Array[String]:
+	return of_kind("bet")
+
+static func choices(id: String) -> PackedStringArray:
+	return str(val(id, "choices", "")).split(",")
+
+static func pay_of(id: String, choice: String) -> int:
+	var i := choices(id).find(choice)
+	var p := str(val(id, "pays", "")).split(",")
+	return int(p[i]) if i >= 0 and i < p.size() else 0
+
+static func stakes() -> Array[int]:
+	var out: Array[int] = []
+	for n in str(rule("bet_stakes", "2,5,10")).split(","):
+		out.append(int(n))
+	return out
+
+## 내기 걸기 (종류마다 한 판에 하나)
+static func can_bet(rs: RunState, id: String, stake: int) -> bool:
+	return not rs.bets.has(id) and rs.coins >= stake
+
+static func bet(rs: RunState, id: String, choice: String, stake: int) -> bool:
+	if not can_bet(rs, id, stake) or not choice in choices(id):
+		return false
+	rs.coins -= stake
+	rs.bets[id] = [choice, stake]
+	return true
+
+## 처음 잡은 기물의 갈래
+static func first_cat(code: String) -> String:
+	var c := code.to_lower()
+	if Pieces.tier(c) > 0 or c == "q":
+		return "big"
+	match c:
+		"p": return "p"
+		"r": return "r"
+	return "minor"

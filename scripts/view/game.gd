@@ -50,7 +50,11 @@ var menu: MenuFlow           # 버튼 · 단축키 · 이어 하기 (menu_flow.g
 var cheat: CheatFlow         # 판 중 사기 (cheat_flow.gd)
 var machine: MachineFlow     # 엔진 일 · 기계 수 (machine_flow.gd)
 var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
-var shop_tab := "charm"      # 상점 오른쪽 칸: charm 부적 · store 가게
+var shop_tab := "charm"      # (예전 상점 칸, 시험 호환)
+var view := "tv"             # 보는 곳: tv · money (오른쪽 돈 기계)
+var money_tab := "slot"      # 돈 기계 화면: slot 부적 · bet 내기 · store 가게
+var bet_stake := 2           # 내기에 걸 돈
+var eval_hist: Array = []    # 이번 판 평가 흐름 (주식 시세판)
 var store_sel := ""          # 가게에서 누른 것 (설명)
 var job := ""                # 엔진이 지금 하는 일: move 기계 수 · eval 평가 · hint 묻기
 var machine_ms := 900        # 기계가 한 수에 생각하는 시간 (시험은 줄임)
@@ -121,6 +125,9 @@ func start_stage() -> void:
 	board = Board.from_fen(run.start_fen(mods))
 	cheat.reset()
 	money.reset()
+	view = "tv"
+	eval_hist.clear()
+	money.bets = st0["bets"]
 	selected = -1
 	inspect = -1
 	targets.clear()
@@ -206,6 +213,7 @@ func _do_move(m: String, mine: bool) -> void:
 	else:
 		fx.emit("sfx", {"k": "move"})
 	if board.in_check():
+		money.on_check(mine)
 		fx.emit("sfx", {"k": "check"})
 		fx.emit("flash", {})
 	if not mine:
@@ -220,6 +228,7 @@ func _do_move(m: String, mine: bool) -> void:
 	moves_used += 1
 	tut.on_move()
 	money.check_wager()
+	money.on_my_move()
 	if cap != "":
 		money.capture(to, cap, mover, mult, again)
 		if rng.randf() < 0.5:
@@ -290,6 +299,7 @@ func _finish(white_won: bool, reason: String) -> void:
 	bonus = {}
 	if not white_won:
 		money.on_loss()
+	money.settle_end(white_won, reason)
 	money.on_end()
 	tut.on_result(white_won)
 	broken = Charms.on_end(run, white_won)
