@@ -54,6 +54,7 @@ var resign_extra := 0        # 빨리 기권 → 장애물 +1
 var broke := false           # 상납금을 못 내서 끝남 (END 화면)
 var mods := {}               # 이번 판 가게 효과 (Store.on_start 가 꺼냄)
 var shop_tab := "charm"      # (예전 상점 칸, 시험 호환)
+var line: Array = []         # 이번 판 수 (기록용, PlayLog)
 var eval_hist: Array = []    # 이번 판 평가 흐름 (주식 시세판)
 var store_sel := ""          # 가게에서 누른 것 (설명)
 var job := ""                # 엔진이 지금 하는 일: move 기계 수 · eval 평가 · hint 묻기
@@ -133,6 +134,7 @@ func start_stage() -> void:
 	cheat.reset()
 	money.reset()
 	eval_hist.clear()
+	line.clear()
 	selected = -1
 	inspect = -1
 	targets.clear()
@@ -217,6 +219,7 @@ func _do_move(m: String, mine: bool) -> void:
 	cheat.hint = ""
 	inspect = -1
 	anim = {"from": from, "to": to, "p": board.sq[from], "t": 0.0}
+	line.append(m)
 	board._apply(m)
 	last_move = m
 	selected = -1

@@ -45,7 +45,7 @@ static func game_end(g: Game, win: bool, reason: String) -> void:
 		"cheat_spent": g.money.spent, "lost": g.lost_codes.duplicate(),
 		"eval_best": best if not g.eval_hist.is_empty() else null,
 		"eval_worst": worst if not g.eval_hist.is_empty() else null,
-		"tonight": g.run.tonight_now.duplicate(),
+		"tonight": g.run.tonight_now.duplicate(), "line": " ".join(g.line), "evals": g.eval_hist.map(func(x: Variant) -> int: return int(x)),
 		"army": army(g.run), "enemy": army_of(g.run.enemy), "charms": g.run.charms.duplicate(),
 	})
 
