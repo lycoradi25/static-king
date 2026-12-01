@@ -102,7 +102,7 @@ static func after_white(before: Board, b: Board, m: String) -> Array:
 			if cap:
 				var d := [signi(to % 8 - from % 8), signi(to / 8 - from / 8)]
 				var t := _off(to, d)
-				while t >= 0 and (b.sq[t] == "" or b.sq[t] == "p"):
+				while t >= 0 and (b.sq[t] == "" or _enemy_pawn(b.sq[t])):
 					_kill_if(b, t, out, "burn", true)
 					t = _off(t, d)
 		"storm":
@@ -298,9 +298,13 @@ static func _kill(b: Board, t: int, out: Array, label: String, half := false) ->
 static func _kill_if(b: Board, t: int, out: Array, label: String, pawns_only := false, half := false) -> void:
 	if t < 0 or b.sq[t] == "" or Board.is_white(b.sq[t]) or b.sq[t] == "k":
 		return
-	if pawns_only and b.sq[t] != "p":
+	if pawns_only and not _enemy_pawn(b.sq[t]):
 		return
 	_kill(b, t, out, label, half)
+
+## 기계 폰 갈래 (폰 + 폰에서 키운 기물: 은장 · 방패 …) (12-01 사용자 "폰을 잡는 다는 효과에 폰 계열 변형기물이 안통한다")
+static func _enemy_pawn(p: String) -> bool:
+	return p != "" and not Board.is_white(p) and Pieces.look(p) == "p"
 
 static func _freeze(b: Board, t: int) -> void:
 	var fr: Array = b.flags.get("frozen", [])

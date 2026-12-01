@@ -80,6 +80,13 @@ static func build_engine(codes: Array) -> Array:
 		n += 1
 		lines.append("customPiece%d = %s:%s" % [n, FREE[n - 1], w])
 	lines.append("promotionPieceTypes = q")
+	# 룩에서 키운 기물도 캐슬링 (Board.castle_rook 과 같게)
+	var rooks := "r"
+	for c in codes:
+		var low := str(c).to_lower()
+		if not low in ["p", "n", "b", "r", "q", "k"] and look(low) == "r" and _emap.has(walk(low)) and not rooks.contains(_emap[walk(low)]):
+			rooks += " " + str(_emap[walk(low)])
+	lines.append("castlingRookPieces = " + rooks)
 	_eini = "\n".join(lines) + "\n"
 	return [name, _eini]
 

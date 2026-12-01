@@ -82,6 +82,13 @@ func base_money(pc: Dictionary) -> int:
 ## 돌려줌: {"path": PackedVector2Array (1/60 초마다), "hits": [{"t", "sq", "coins", "broke", "pos"}],
 ##          "coins": int, "end": "drain" | "hole" | "time", "promo_t": float (퀸 공이 된 때, -1 = 안 됨), "time": 초}
 func drop(x: float) -> Dictionary:
+	return drop_group([{"x": x, "at": 0.0}])[0]
+
+## 여러 공을 한 판에서 함께 (12-01 사용자 "핀볼이 빈 칸에 튕기며 돈 벌릴 때가 있어":
+## 공을 하나씩 따로 계산하면 앞 공이 나중에 깰 기물을 뒤 공이 먼저 깨서, 앞 공이 빈 칸에 부딪혀 돈을 받았음).
+## starts = [{"x": 발사 자리, "at": 첫 공이 떨어진 뒤 몇 초에 떨어졌나}], 돌려줌 = 공마다 drop() 과 같은 꼴 (t 는 그 공 기준).
+## 공 하나 · at 0 이면 예전 drop() 과 똑같은 길.
+func drop_group(starts: Array) -> Array:
 	var r := num("ball", "radius", 0.17)
 	var br := num("ball", "bumper", 0.34)
 	var hr := num("ball", "hole", 0.3)
@@ -95,118 +102,147 @@ func drop(x: float) -> Dictionary:
 	if flags.has("b"):
 		every = maxi(1, every / 2)
 	var cmax := num("ball", "combo_max", 4.0) + 0.5 * int(tribe.get("n", 0)) + int(mods.get("combo", 0))
-	var saves := int(mods.get("safety", 0))
 	var promo_y := num("ball", "promo_y", 7.0)
-	var pos := Vector2(clampf(x, r, 8.0 - r), num("ball", "start_y", -0.5))
-	var vel := Vector2(rng.randf_range(-0.3, 0.3), 0.0)
-	var path := PackedVector2Array([pos])
-	var hits: Array = []
-	var coins := 0
-	var nhits := 0
-	var t := 0.0
+	var bs: Array = []
+	for st in starts:
+		bs.append({"x": float(st["x"]), "at": float(st.get("at", 0.0)), "on": false, "done": false})
+	var gt := 0.0
 	var step := 0
-	var promo_t := -1.0
-	var next_x2 := false
-	var last_hit := {}            # 칸 → 마지막으로 돈 준 때 (붙어 있는 동안 또 세지 않음)
-	var best_y := pos.y
-	var best_t := 0.0
-	var end := "time"
-	while t < max_t:
-		t += DT
+	var left := bs.size()
+	while left > 0:
+		gt += DT
 		step += 1
-		vel.y += grav * DT
-		vel = vel.limit_length(16.0)
-		pos += vel * DT
-		# 벽 (왼 · 오른 · 위)
-		if pos.x < r:
-			pos.x = r
-			vel.x = absf(vel.x) * wb
-			if flags.has("r") or int(tribe.get("r", 0)) > 0:
-				coins += _wall_pay(hits, t, pos)
-		elif pos.x > 8.0 - r:
-			pos.x = 8.0 - r
-			vel.x = -absf(vel.x) * wb
-			if flags.has("r") or int(tribe.get("r", 0)) > 0:
-				coins += _wall_pay(hits, t, pos)
-		if pos.y < -1.5:
-			pos.y = -1.5
-			vel.y = absf(vel.y) * wb
-		# 구멍
-		var here := sq_at(pos)
-		if here >= 0 and here in holes and pos.distance_to(center(here)) < hr:
-			end = "hole"
-			path.append(pos)
-			break
-		# 기물 (가까운 칸들만 봄)
-		var fx := int(floor(pos.x))
-		var fy := int(floor(pos.y))
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var cx := fx + dx
-				var cy := fy + dy
-				if cx < 0 or cx > 7 or cy < 0 or cy > 7:
+		for o in bs:
+			if bool(o["done"]):
+				continue
+			if not bool(o["on"]):
+				if gt + 0.5 * DT < float(o["at"]) + DT:
 					continue
-				var i := (7 - cy) * 8 + cx
-				if not pieces.has(i):
-					continue
-				var c := center(i)
-				var d := pos.distance_to(c)
-				if d >= r + br or d < 0.0001:
-					continue
-				var n := (pos - c) / d
-				pos = c + n * (r + br)
-				var vn := vel.dot(n)
-				if vn < 0.0:
-					vel -= (1.0 + bb) * vn * n
-				var pc: Dictionary = pieces[i]
-				if t - float(last_hit.get(i, -9.0)) < 0.12:
-					continue
-				last_hit[i] = t
-				vel = _kick(pc, n, vel)
-				if bool(pc["obst"]):
-					continue
-				nhits += 1
-				var mult := minf(cmax, 1.0 + 0.5 * (nhits / every))
-				if bool(pc["gold"]):
-					mult *= 2.0
-				if promo_t >= 0.0:
-					mult *= 2.0 + int(mods.get("queen", 0))
-				if next_x2:
-					mult *= 3.0 if int(tribe.get("q", 0)) > 0 else 2.0
-					next_x2 = false
-				if flags.has("q"):
-					mult *= 2.0
-				if pc["look"] == "q":
-					next_x2 = true
-				var got := int(floor(base_money(pc) * mult))
-				coins += got
-				pc["hp"] = int(pc["hp"]) - 1
-				var broke := int(pc["hp"]) <= 0
-				if broke:
-					pieces.erase(i)
-				hits.append({"t": t, "sq": i, "coins": got, "broke": broke, "pos": pos})
-		if promo_t < 0.0 and pos.y >= promo_y:
-			promo_t = t
-		# 갇힘 막기: 오래 안 내려가면 살짝 흔듦
-		if pos.y > best_y + 0.4:
-			best_y = pos.y
-			best_t = t
-		elif t - best_t > stuck_t:
-			vel += Vector2(rng.randf_range(-3.0, 3.0), 2.0)
-			best_t = t
-		if step % REC == 0:
-			path.append(pos)
-		if pos.y > drain and saves > 0:
-			# 받침 (부적): 바닥에서 한 번 튕겨 올림
-			saves -= 1
-			pos.y = drain - 0.05
-			vel = Vector2(rng.randf_range(-2.0, 2.0), -9.5)
-			hits.append({"t": t, "sq": -2, "coins": 0, "broke": false, "pos": pos})
-		if pos.y > drain:
-			end = "drain"
-			path.append(pos)
-			break
-	return {"path": path, "hits": hits, "coins": coins, "end": end, "promo_t": promo_t, "time": t}
+				# 이 공이 떨어지기 시작함
+				var p0 := Vector2(clampf(float(o["x"]), r, 8.0 - r), num("ball", "start_y", -0.5))
+				o.merge({"on": true, "pos": p0, "vel": Vector2(rng.randf_range(-0.3, 0.3), 0.0), "path": PackedVector2Array([p0]),
+					"hits": [], "coins": 0, "nhits": 0, "t": 0.0, "step": 0, "promo_t": -1.0, "next_x2": false, "last_hit": {},
+					"best_y": p0.y, "best_t": 0.0, "end": "time", "saves": int(mods.get("safety", 0))})
+			_ball_step(o, r, br, hr, grav, wb, bb, drain, stuck_t, every, cmax, promo_y)
+			if float(o["t"]) >= max_t and not bool(o["done"]):
+				o["done"] = true
+			if bool(o["done"]):
+				left -= 1
+	var out: Array = []
+	for o in bs:
+		out.append({"path": o["path"], "hits": o["hits"], "coins": o["coins"], "end": o["end"], "promo_t": o["promo_t"], "time": o["t"]})
+	return out
+
+## 공 하나를 한 걸음 (o = 공 상태, 끝나면 o["done"])
+func _ball_step(o: Dictionary, r: float, br: float, hr: float, grav: float, wb: float, bb: float, drain: float,
+		stuck_t: float, every: int, cmax: float, promo_y: float) -> void:
+	var pos: Vector2 = o["pos"]
+	var vel: Vector2 = o["vel"]
+	var hits: Array = o["hits"]
+	var path: PackedVector2Array = o["path"]
+	var last_hit: Dictionary = o["last_hit"]
+	var t := float(o["t"]) + DT
+	o["t"] = t
+	o["step"] = int(o["step"]) + 1
+	vel.y += grav * DT
+	vel = vel.limit_length(16.0)
+	pos += vel * DT
+	# 벽 (왼 · 오른 · 위)
+	if pos.x < r:
+		pos.x = r
+		vel.x = absf(vel.x) * wb
+		if flags.has("r") or int(tribe.get("r", 0)) > 0:
+			o["coins"] = int(o["coins"]) + _wall_pay(hits, t, pos)
+	elif pos.x > 8.0 - r:
+		pos.x = 8.0 - r
+		vel.x = -absf(vel.x) * wb
+		if flags.has("r") or int(tribe.get("r", 0)) > 0:
+			o["coins"] = int(o["coins"]) + _wall_pay(hits, t, pos)
+	if pos.y < -1.5:
+		pos.y = -1.5
+		vel.y = absf(vel.y) * wb
+	# 구멍
+	var here := sq_at(pos)
+	if here >= 0 and here in holes and pos.distance_to(center(here)) < hr:
+		o["end"] = "hole"
+		path.append(pos)
+		o["pos"] = pos
+		o["vel"] = vel
+		o["path"] = path
+		o["done"] = true
+		return
+	# 기물 (가까운 칸들만 봄)
+	var fx := int(floor(pos.x))
+	var fy := int(floor(pos.y))
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var cx := fx + dx
+			var cy := fy + dy
+			if cx < 0 or cx > 7 or cy < 0 or cy > 7:
+				continue
+			var i := (7 - cy) * 8 + cx
+			if not pieces.has(i):
+				continue
+			var c := center(i)
+			var d := pos.distance_to(c)
+			if d >= r + br or d < 0.0001:
+				continue
+			var n := (pos - c) / d
+			pos = c + n * (r + br)
+			var vn := vel.dot(n)
+			if vn < 0.0:
+				vel -= (1.0 + bb) * vn * n
+			var pc: Dictionary = pieces[i]
+			if t - float(last_hit.get(i, -9.0)) < 0.12:
+				continue
+			last_hit[i] = t
+			vel = _kick(pc, n, vel)
+			if bool(pc["obst"]):
+				continue
+			o["nhits"] = int(o["nhits"]) + 1
+			var mult := minf(cmax, 1.0 + 0.5 * (int(o["nhits"]) / every))
+			if bool(pc["gold"]):
+				mult *= 2.0
+			if float(o["promo_t"]) >= 0.0:
+				mult *= 2.0 + int(mods.get("queen", 0))
+			if bool(o["next_x2"]):
+				mult *= 3.0 if int(tribe.get("q", 0)) > 0 else 2.0
+				o["next_x2"] = false
+			if flags.has("q"):
+				mult *= 2.0
+			if pc["look"] == "q":
+				o["next_x2"] = true
+			var got := int(floor(base_money(pc) * mult))
+			o["coins"] = int(o["coins"]) + got
+			pc["hp"] = int(pc["hp"]) - 1
+			var broke := int(pc["hp"]) <= 0
+			if broke:
+				pieces.erase(i)
+			hits.append({"t": t, "sq": i, "coins": got, "broke": broke, "pos": pos})
+	if float(o["promo_t"]) < 0.0 and pos.y >= promo_y:
+		o["promo_t"] = t
+	# 갇힘 막기: 오래 안 내려가면 살짝 흔듦
+	if pos.y > float(o["best_y"]) + 0.4:
+		o["best_y"] = pos.y
+		o["best_t"] = t
+	elif t - float(o["best_t"]) > stuck_t:
+		vel += Vector2(rng.randf_range(-3.0, 3.0), 2.0)
+		o["best_t"] = t
+	if int(o["step"]) % REC == 0:
+		path.append(pos)
+	if pos.y > drain and int(o["saves"]) > 0:
+		# 받침 (부적): 바닥에서 한 번 튕겨 올림
+		o["saves"] = int(o["saves"]) - 1
+		pos.y = drain - 0.05
+		vel = Vector2(rng.randf_range(-2.0, 2.0), -9.5)
+		hits.append({"t": t, "sq": -2, "coins": 0, "broke": false, "pos": pos})
+	if pos.y > drain:
+		o["end"] = "drain"
+		path.append(pos)
+		o["done"] = true
+	o["pos"] = pos
+	o["vel"] = vel
+	o["path"] = path
 
 ## 벽도 범퍼 (룩 3개 맞춤 · 룩 종족 강화): +1 (+ 룩 종족 단계)
 func _wall_pay(hits: Array, t: float, pos: Vector2) -> int:

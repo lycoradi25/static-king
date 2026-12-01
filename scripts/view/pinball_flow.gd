@@ -23,6 +23,10 @@ var sel_sq := -1             # 옮기려고 고른 판 위 기물
 var balls_left := 3
 var balls_total := 3
 var started := false         # 첫 공을 떨어뜨림 → 레버 · 놓기 끝
+var _group: Array = []       # 지금 함께 떨어지는 공 묶음 (끝난 공 포함) · 묶음 시작 때 판 · RNG (공을 더하면 묶음 전체를 다시 계산)
+var _group_t := 0.0
+var _base := {}
+var _base_rng := 0
 var balls: Array = []        # 떨어지는 공들: {"res", "t", "paid": 돈 준 부딪힘 수, "x"} (12-01 사용자 "그냥 공 추가하는 식이 타격감 측면에서 좋을 것 같아" → 여러 개 함께)
 var ball: Dictionary:        # 가장 최근 공 (예전 이름, 시험 · 화면 찍기)
 	get:
@@ -301,12 +305,26 @@ func drop(x: float) -> bool:
 	balls_left -= 1
 	if balls.is_empty():
 		shown = pb.pieces.duplicate(true)
-	balls.append({"res": pb.drop(x), "t": 0.0, "paid": 0, "x": x})
+		_group.clear()
+		_group_t = 0.0
+		_base = pb.pieces.duplicate(true)
+		_base_rng = pb.rng.state
+	var nb := {"res": {}, "t": 0.0, "paid": 0, "x": x, "at": _group_t}
+	_group.append(nb)
+	balls.append(nb)
+	# 떨어지는 공을 모두 한 판에서 다시 계산 (앞 공의 지난 길은 그대로, 깨질 기물을 서로 앎)
+	pb.pieces = _base.duplicate(true)
+	pb.rng.state = _base_rng
+	var res := pb.drop_group(_group.map(func(o: Dictionary) -> Dictionary: return {"x": o["x"], "at": o["at"]}))
+	for k in _group.size():
+		_group[k]["res"] = res[k]
 	g.fx.emit("sfx", {"k": "click"})
 	return true
 
 func tick(dt: float) -> void:
 	reel_t += dt
+	if not balls.is_empty():
+		_group_t += dt
 	for b in balls.duplicate():
 		b["t"] = float(b["t"]) + dt
 		var res: Dictionary = b["res"]

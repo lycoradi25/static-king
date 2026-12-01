@@ -190,6 +190,12 @@ func click_square(i: int) -> void:
 			if m.substr(2, 2) == to:
 				_do_move(m, true)
 				return
+		# 킹을 고르고 내 룩 (갈래) 을 누르면 그쪽으로 캐슬링 (12-01 사용자 "가끔 캐슬링이 안될 때가 있어")
+		if board.sq[selected] == "K" and (i == 0 or i == 7):
+			var cm := Board.sq_name(selected) + Board.sq_name(selected + (2 if i == 7 else -2))
+			if cm in targets:
+				_do_move(cm, true)
+				return
 	inspect = i if p != "" else -1
 	if p != "" and Board.is_white(p) and (bonus.is_empty() or int(bonus["sq"]) < 0 or int(bonus["sq"]) == i):
 		selected = i
