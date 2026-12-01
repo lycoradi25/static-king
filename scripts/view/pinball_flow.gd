@@ -15,13 +15,15 @@ var reels: Array = []        # 마지막 당긴 그림 3개
 var judge := {}              # 마지막 맞춤 판정
 var reel_t := 9.0            # 당긴 뒤 시간 (연출)
 var pulls := 0               # 오늘 당긴 수
-var free_left := 2           # 남은 공짜 레버
+var free_left := 0           # 넣은 티켓 (0 · 1): 레버 하나에 티켓 하나 (12-01 사용자 "레버 내리기 전에 핀볼 티켓 넣는거")
 var paid := 0                # 오늘 돈 내고 당긴 수
 var tray: Array = []         # 손에 든 기물 [{"code", "gold"}] (아직 판에 안 놓음)
 var sel_tray := -1           # 고른 손 기물
 var sel_sq := -1             # 옮기려고 고른 판 위 기물
-var tix_wait: Array = []      # 아직 기계에 안 넣은 레버 티켓 (갈래)
-var balls_wait: Array = []    # 아직 안 넣은 쇠공
+var tix_wait: Array = []      # 아직 기계에 안 넣은 레버 티켓 (갈래) = 받침대 위
+var balls_wait: Array = []    # 아직 통에 안 부은 쇠공 (아침 처음에 저절로 부음)
+var _pour_t := 0.0
+var payout := 0               # 아직 배출구로 안 나온 돈 (공이 다 끝나면 화면이 꺼내 감 = 동전 와르르)
 var balls_left := 3
 var balls_total := 3
 var started := false         # 첫 공을 떨어뜨림 → 레버 · 놓기 끝
@@ -77,6 +79,8 @@ func begin(_fresh: bool = true) -> void:
 	free_left = 0
 	balls_total = balls_wait.size()
 	balls_left = 0
+	_pour_t = -0.8
+	payout = 0
 	# 기계 구멍 · 잡혀 간 내 기물 (장애물)
 	pb.dig_holes(maxi(0, hole_count() - Charms.total(rs, "plug")) + (2 if Charms.has(rs, "cursed_dice") else 0))
 	var lost := g.lost_codes.duplicate()
@@ -148,41 +152,60 @@ func tomorrow() -> Dictionary:
 		bl.append("n")
 	return {"tickets": tk, "balls": bl}
 
-## 아직 기계에 안 넣은 티켓 · 쇠공이 있나
+## 쇠공을 아직 통에 붓는 중인가 (아침 처음, 저절로)
 func loading() -> bool:
-	return not tix_wait.is_empty() or not balls_wait.is_empty()
+	return not balls_wait.is_empty()
 
-## 하나 넣기 (티켓 먼저, 그다음 쇠공). 돌려줌 = 넣은 것 {"kind": "ticket" | "ball", "v"}
-func insert_one() -> Dictionary:
-	if not tix_wait.is_empty():
-		var t: String = tix_wait.pop_front()
-		free_left += 1
-		g.fx.emit("sfx", {"k": "click"})
-		return {"kind": "ticket", "v": t}
-	if not balls_wait.is_empty():
-		var b: String = balls_wait.pop_front()
-		balls_left += 1
-		g.fx.emit("sfx", {"k": "move"})
-		return {"kind": "ball", "v": b}
-	return {}
+func pour_one() -> void:
+	if balls_wait.is_empty():
+		return
+	balls_wait.pop_front()
+	balls_left += 1
+	g.fx.emit("sfx", {"k": "move"})
 
-func insert_all() -> void:
+func pour_all() -> void:
 	while loading():
-		insert_one()
+		pour_one()
+
+## 티켓 하나를 구멍에 넣음 → 초록 불 · 레버 풀림 (이미 넣었거나 남은 티켓이 없으면 안 됨)
+func insert_ticket() -> bool:
+	if started or free_left > 0 or tix_wait.is_empty() or pulls >= max_levers() or reel_t < REEL_T:
+		return false
+	tix_wait.pop_front()
+	free_left = 1
+	g.fx.emit("sfx", {"k": "click"})
+	return true
+
+## 레버를 누름: 티켓이 안 들어 있으면 먼저 넣고 (다음에 당김), 들어 있으면 당김
+func lever() -> String:
+	if free_left <= 0 and insert_ticket():
+		return "ticket"
+	return "pull" if pull() else ""
+
+## 넣고 당기기 한 번에 (스페이스)
+func insert_pull() -> bool:
+	insert_ticket()
+	return pull()
+
+## 하위 호환 (화면 찍기 · 예전 시험): 붓기 끝
+func insert_all() -> void:
+	pour_all()
 
 func max_levers() -> int:
 	return int(n("day", "max_levers", 5))
 
 func lever_price() -> int:
-	return 0 if free_left > 0 else Slot.lever_price(paid)
+	return 0 if free_left > 0 or not tix_wait.is_empty() else Slot.lever_price(paid)
 
+## 티켓이 남아 있으면 티켓을 넣어야 당김. 다 쓰면 돈을 내고 당김
 func can_pull() -> bool:
-	return not loading() and not started and pulls < max_levers() and reel_t >= REEL_T and (free_left > 0 or g.run.coins >= lever_price())
+	return not started and pulls < max_levers() and reel_t >= REEL_T and (free_left > 0 or (tix_wait.is_empty() and g.run.coins >= lever_price()))
 
 ## 레버 당기기 → 나온 내 기물 3개가 손에 들어옴
 func pull() -> bool:
 	if not can_pull():
 		return false
+	pour_all()
 	var rs := g.run
 	if free_left > 0:
 		free_left -= 1
@@ -205,6 +228,7 @@ func pull() -> bool:
 		var jp := int(rs.stacks["jackpot"]) + 2 * Odds.tribe_lv(rs, "k")
 		rs.add(jp)
 		day_won += jp
+		payout += jp
 		rs.stacks["jackpot"] = int(n("slot", "jackpot_start", 10))
 		note = "JACKPOT +%d" % jp
 		Tonight.grant(rs, judge)
@@ -336,12 +360,14 @@ func spinning() -> bool:
 	return not balls.is_empty()
 
 func can_drop() -> bool:
-	return not loading() and balls_left > 0 and reel_t >= REEL_T
+	return balls_left + balls_wait.size() > 0 and reel_t >= REEL_T
 
 ## x = 판 위 발사 자리 (0 ~ 8)
 func drop(x: float) -> bool:
 	if not can_drop():
 		return false
+	pour_all()
+	free_left = 0
 	started = true
 	sel_tray = -1
 	sel_sq = -1
@@ -354,7 +380,7 @@ func drop(x: float) -> bool:
 		_group_t = 0.0
 		_base = pb.pieces.duplicate(true)
 		_base_rng = pb.rng.state
-	var nb := {"res": {}, "t": 0.0, "paid": 0, "x": x, "at": _group_t}
+	var nb := {"res": {}, "t": 0.0, "paid": 0, "x": x, "at": _group_t, "won": 0}
 	_group.append(nb)
 	balls.append(nb)
 	# 떨어지는 공을 모두 한 판에서 다시 계산 (앞 공의 지난 길은 그대로, 깨질 기물을 서로 앎)
@@ -368,6 +394,11 @@ func drop(x: float) -> bool:
 
 func tick(dt: float) -> void:
 	reel_t += dt
+	if loading():
+		_pour_t += dt
+		while _pour_t >= 0.0 and loading():
+			_pour_t -= 0.12
+			pour_one()
 	if not balls.is_empty():
 		_group_t += dt
 	for b in balls.duplicate():
@@ -375,7 +406,7 @@ func tick(dt: float) -> void:
 		var res: Dictionary = b["res"]
 		var hs: Array = res["hits"]
 		while int(b["paid"]) < hs.size() and float(hs[int(b["paid"])]["t"]) <= float(b["t"]):
-			_pay(hs[int(b["paid"])])
+			b["won"] = int(b["won"]) + _pay(hs[int(b["paid"])])
 			b["paid"] = int(b["paid"]) + 1
 		if float(b["t"]) >= float(res["time"]) + 0.3:
 			_end_ball(b)
@@ -386,7 +417,7 @@ func finish() -> void:
 		return
 	tick(999.0)
 
-func _pay(h: Dictionary) -> void:
+func _pay(h: Dictionary) -> int:
 	var c := int(h["coins"])
 	if c > 0:
 		g.run.add(c)
@@ -400,10 +431,12 @@ func _pay(h: Dictionary) -> void:
 		g.fx.emit("sfx", {"k": "capture"})
 	hit_log.append(h)
 	hits_n += 1
+	return maxi(0, c)
 
 func _end_ball(b: Dictionary) -> void:
 	var res: Dictionary = b["res"]
 	balls.erase(b)
+	payout += int(b.get("won", 0))
 	if balls.is_empty():
 		shown = pb.pieces.duplicate(true)
 	if float(res["promo_t"]) >= 0.0:
@@ -421,14 +454,12 @@ func done() -> bool:
 func can_roll() -> bool:
 	return false
 
-## 스페이스: 레버 → 손 기물 놓기 (하나씩) → 공 (떨어지는 중에 또 누르면 공 하나 더) → 상점
+## 스페이스: 손 기물 놓기 (하나씩) → 티켓이 남았으면 넣고 당기기 → 공 (떨어지는 중에 또 누르면 공 하나 더) → 상점
 func key_next() -> void:
-	if loading():
-		insert_all()
-	elif not started and tray.is_empty() and can_pull() and pulls == 0:
-		pull()
-	elif not started and not tray.is_empty() and reel_t >= REEL_T:
+	if not started and not tray.is_empty() and reel_t >= REEL_T:
 		place_next()
+	elif not started and tray.is_empty() and (free_left > 0 or not tix_wait.is_empty()) and reel_t >= REEL_T and pulls < max_levers():
+		insert_pull()
 	elif can_drop():
 		drop(last_x)
 	elif done():

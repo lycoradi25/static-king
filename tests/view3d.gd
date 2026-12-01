@@ -50,26 +50,21 @@ func _init() -> void:
 	await process_frame
 	room._blend = 1.0
 	await process_frame
-	check("받은 것 넣기 전 = 받이 · 티켓 구멍이 보이는 시선", m.focus == "load", m.focus)
+	check("티켓 넣기 전 = 티켓 구멍 · 릴 · 받침대가 보이는 시선", m.focus == "reel", m.focus)
 	var knob := cam.unproject_position(m.to_global(Vector3(0.51, 0.96, 0.26)))
-	# 받은 티켓 · 쇠공 넣기 (12-01 사용자 "티켓과 공을 받아서 그걸 넣어서 돌린단 느낌")
-	check("아침 처음 = 티켓 · 쇠공을 아직 안 넣음", g.gamble.loading() and not g.gamble.can_pull())
+	# 레버 하나 = 티켓 하나 (12-01 사용자 "레버 내리기 전에 핀볼 티켓 넣는거")
+	check("아침 처음 = 티켓을 아직 안 넣음 (레버 잠김)", g.gamble.free_left == 0 and not g.gamble.can_pull())
 	var slot := cam.unproject_position(m.to_global(Goods3D.SLOT))
 	_mouse(slot, true)
 	_mouse(slot, false)
-	check("기계 누르기 = 티켓 하나 넣음", g.gamble.free_left == 1 and g.gamble.loading(), str(g.gamble.free_left))
+	check("티켓 구멍 누르기 = 티켓 하나 넣음 (초록 불)", g.gamble.free_left == 1 and g.gamble.tix_wait.size() == 1, str(g.gamble.free_left))
 	_mouse(knob, true)
 	_mouse(knob, false)
-	check("넣는 중 레버 = 다 넣음 (당기지는 않음)", not g.gamble.loading() and g.gamble.pulls == 0 and g.gamble.balls_left == 3)
-	for k in 3:
-		await process_frame
-		room._blend = 1.0
-	await process_frame
-	check("다 넣으면 = 릴 가까이", m.focus == "reel", m.focus)
-	knob = cam.unproject_position(m.to_global(Vector3(0.51, 0.96, 0.26)))
+	check("레버 누르기 = 당김", g.gamble.pulls == 1 and g.gamble.free_left == 0, str(g.gamble.pulls))
+	g.gamble.reel_t = 9.0
 	_mouse(knob, true)
 	_mouse(knob, false)
-	check("레버 누르기 = 당김", g.gamble.pulls == 1, str(g.gamble.pulls))
+	check("티켓 안 넣고 레버 = 티켓부터 넣음 (당기지 않음)", g.gamble.pulls == 1 and g.gamble.free_left == 1 and g.gamble.tix_wait.is_empty(), "%d %d" % [g.gamble.pulls, g.gamble.free_left])
 	g.gamble.reel_t = 9.0
 	g.gamble.free_left = 0
 	g.gamble.tray.clear()
@@ -78,7 +73,7 @@ func _init() -> void:
 	await process_frame
 	room._blend = 1.0
 	await process_frame
-	check("공짜 레버를 다 쓰면 = 핀볼 화면으로", m.focus == "board", m.focus)
+	check("손에 기물이 있으면 = 핀볼 화면으로", m.focus == "board", m.focus)
 	room._blend = 1.0
 	await process_frame
 	# 가장 왼쪽 기물이 들려 있음 → 원하는 칸 누르기 (12-01 사용자 "원하는 자리 클릭 만으로 배치")

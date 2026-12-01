@@ -15,9 +15,9 @@ static func side(s: TvScreen) -> void:
 	s.txt(Vector2(X, y + 10), T.s("pin_look"), 11, TvScreen.C_TUT)
 	y += 18
 	y += s.para(Vector2(X, y + 10), T.s("pin_help"), 9, TvScreen.C_DIM, WD) + 6
-	s.txt(Vector2(X, y + 10), T.s("pin_levers") % [pf.pulls, pf.max_levers(), pf.free_left], 11, TvScreen.C_TEXT)
+	s.txt(Vector2(X, y + 10), T.s("pin_levers") % [pf.pulls, pf.max_levers(), pf.tix_wait.size() + pf.free_left], 11, TvScreen.C_TEXT)
 	y += 15
-	if pf.free_left <= 0 and not pf.started:
+	if pf.free_left <= 0 and pf.tix_wait.is_empty() and not pf.started:
 		s.txt(Vector2(X, y + 10), T.s("pin_lever_price") % pf.lever_price(), 10, TvScreen.C_ACCENT if rs.coins >= pf.lever_price() else TvScreen.C_RED)
 		y += 14
 	s.txt(Vector2(X, y + 10), T.s("pin_balls") % [pf.balls_left, pf.balls_total], 11, TvScreen.C_TEXT)

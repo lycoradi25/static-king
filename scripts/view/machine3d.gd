@@ -26,6 +26,7 @@ var _hint: Label3D
 var _marquee: Label3D
 var _drag := {}                  # {"sq": i}, "at": 화면 자리, "moved" (판 위 기물 옮기기)
 var focus := "reel"
+var pay_t := 0.0                 # > 0 = 아래 배출구 클로즈업 (동전이 쏟아지는 동안, goods3d 가 정함)
 
 func _ready() -> void:
 	position = POS
@@ -100,17 +101,17 @@ func aabb() -> AABB:
 func view_xf() -> Transform3D:
 	var gx := global_transform
 	var t := Transform3D()
-	if focus == "load":
-		# 받은 티켓 · 쇠공 (받이 안) · 티켓 구멍 · 쇠공 통이 한눈에 (조금 위에서)
-		t.origin = gx * Vector3(-0.08, 1.3, 1.2)
-		return t.looking_at(gx * Vector3(-0.12, 0.78, 0.3), Vector3.UP)
+	if focus == "pay":
+		# 아래 배출구 (무릎 높이) 클로즈업 (12-01 사용자 "아래쪽 개찰구?에 돈 나오며 화면 거기 클로즈업")
+		t.origin = gx * Vector3(0.02, 0.6, 1.0)
+		return t.looking_at(gx * Vector3(0.0, 0.17, 0.38), Vector3.UP)
 	if focus == "reel":
-		t.origin = gx * Vector3(0.22, 0.98, 1.35)
-		return t.looking_at(gx * Vector3(0.14, 0.7, 0.3), Vector3.UP)
-	# 동전 받이까지 보이게 조금 아래로 · 조금 물러남 (12-01 "돈 나오는 곳에서 나오게")
-	var c := board_root.global_transform * Vector3(0, -0.13, 0)
+		# 티켓 구멍 · 릴 · 받침대 (남은 티켓) · 레버가 한눈에
+		t.origin = gx * Vector3(0.08, 0.95, 1.45)
+		return t.looking_at(gx * Vector3(0.04, 0.58, 0.3), Vector3.UP)
+	var c := board_root.global_transform * Vector3(0, -0.02, 0)
 	var n := board_root.global_transform.basis.z.normalized()
-	var h := SCR.y * SC * 0.5 + 0.17
+	var h := SCR.y * SC * 0.5 + 0.05
 	t.origin = c + n * (h / tan(deg_to_rad(Room3D.FOV * 0.5)))
 	return t.looking_at(c, board_root.global_transform.basis.y.normalized())
 
@@ -118,11 +119,11 @@ func view_xf() -> Transform3D:
 func _pick_focus(pf: PinballFlow) -> String:
 	if pf.pb == null:
 		return "reel"
-	if pf.loading():
-		return "load"
+	if pay_t > 0.0:
+		return "pay"
 	if pf.reel_t < PinballFlow.REEL_T + 0.7:
 		return "reel"
-	if not pf.started and pf.free_left > 0:
+	if not pf.started and pf.tray.is_empty() and pf.pulls < pf.max_levers() and (pf.free_left > 0 or not pf.tix_wait.is_empty()):
 		return "reel"
 	return "board"
 
@@ -132,6 +133,7 @@ func sync(dt: float) -> void:
 	pin.game = game
 	var on := game.state == Game.St.GAMBLE and pf.pb != null
 	_lever_t += dt
+	pay_t = maxf(0.0, pay_t - dt)
 	_lever.rotation_degrees.x = 55.0 * sin(clampf(_lever_t / 0.45, 0.0, 1.0) * PI)
 	_marquee.text = T.s("m_marquee") % int(game.run.stacks.get("jackpot", Pinball.num("slot", "jackpot_start", 10)))
 	if not on:
@@ -142,14 +144,15 @@ func sync(dt: float) -> void:
 	pin.tick(dt, pf)
 	focus = _pick_focus(pf)
 	_info.text = T.s("m_info") % [pf.pulls, pf.max_levers(), pf.balls_left, pf.balls_total, pf.day_won]
-	if pf.loading():
-		_hint.text = T.s("m_hint_load") % [pf.tix_wait.size(), pf.balls_wait.size()]
-	elif pf.done():
+	var tix_on := not pf.started and pf.tray.is_empty() and pf.pulls < pf.max_levers()
+	if pf.done():
 		_hint.text = T.s("m_hint_done")
-	elif not pf.started and pf.free_left > 0 and pf.pulls > 0:
-		_hint.text = T.s("m_hint_more") % pf.free_left
-	elif not pf.tray.is_empty():
+	elif not pf.tray.is_empty() and not pf.started:
 		_hint.text = T.s("m_hint_place")
+	elif tix_on and pf.free_left > 0:
+		_hint.text = T.s("m_hint_armed")
+	elif tix_on and not pf.tix_wait.is_empty():
+		_hint.text = (T.s("m_hint_load") if pf.pulls == 0 else T.s("m_hint_more")) % pf.tix_wait.size()
 	elif pf.can_pull() and pf.pulls == 0:
 		_hint.text = T.s("m_hint_pull")
 	elif pf.can_drop():
@@ -225,6 +228,13 @@ func _on_lever(cam: Camera3D, p: Vector2) -> bool:
 	var reels := AABB(Vector3(-0.33, 0.56, 0.28), Vector3(0.66, 0.2, 0.06))
 	return box.intersects_ray(r[0], r[1]) != null or reels.intersects_ray(r[0], r[1]) != null
 
+## 티켓 구멍 · 받침대 (goods3d.gd SLOT · HOLDER)
+func _on_slot(cam: Camera3D, p: Vector2) -> bool:
+	var r := _local_ray(cam, p)
+	var slot := AABB(Goods3D.SLOT + Vector3(-0.08, -0.06, -0.03), Vector3(0.16, 0.12, 0.08))
+	var holder := AABB(Goods3D.HOLDER + Vector3(-0.32, -0.03, -0.08), Vector3(0.64, 0.1, 0.16))
+	return slot.intersects_ray(r[0], r[1]) != null or holder.intersects_ray(r[0], r[1]) != null
+
 func _drag_look(pf: PinballFlow) -> void:
 	pin.drag_node = {}
 	pin.hidden_sq = -1
@@ -250,15 +260,12 @@ func press(cam: Camera3D, p: Vector2) -> void:
 	if game == null or game.state != Game.St.GAMBLE:
 		return
 	var pf := game.gamble
-	# 받은 티켓 · 쇠공을 먼저 넣음: 기계를 누를 때마다 하나 · 레버 = 다 (12-01 사용자 "티켓과 공을 받아서 그걸 넣어서 돌린단 느낌")
-	if pf.loading():
-		if _on_lever(cam, p):
-			pf.insert_all()
-		else:
-			pf.insert_one()
+	# 레버 하나 = 티켓 하나 (12-01 사용자 "레버 내리기 전에 핀볼 티켓 넣는거"): 티켓 구멍 · 받침대 = 넣기 · 레버 = (안 넣었으면 넣고) 당기기
+	if _on_slot(cam, p):
+		pf.insert_ticket()
 		return
 	if _on_lever(cam, p):
-		if pf.pull():
+		if pf.lever() == "pull":
 			_lever_t = 0.0
 		return
 	var px := screen_px(cam, p)

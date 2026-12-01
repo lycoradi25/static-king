@@ -168,13 +168,13 @@ func _draw() -> void:
 		var a := 1.0 - float(p[2]) / 0.9
 		_t((p[0] as Vector2) - Vector2(30, 0), str(p[1]), 15, Color(TvScreen.C_ACCENT, a), 60, HORIZONTAL_ALIGNMENT_CENTER)
 	# 손 기물 (가장 왼쪽이 저절로 들림 → 칸 누르기)
-	if pf.loading():
-		_t(Vector2(0, TRAY_Y + 22), T.s("pin_load1") % [pf.tix_wait.size(), pf.balls_wait.size()], 14, TvScreen.C_ACCENT, W, HORIZONTAL_ALIGNMENT_CENTER)
-		_t(Vector2(0, TRAY_Y + 42), T.s("pin_load2"), 12, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
-	elif not pf.tray.is_empty():
+	if not pf.tray.is_empty():
 		_t(Vector2(0, TRAY_Y + 16), T.s("pin_auto_hint"), 12, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
+	elif not pf.started and pf.free_left <= 0 and not pf.tix_wait.is_empty() and pf.pulls < pf.max_levers():
+		_t(Vector2(0, TRAY_Y + 22), T.s("pin_load1") % pf.tix_wait.size(), 14, TvScreen.C_ACCENT, W, HORIZONTAL_ALIGNMENT_CENTER)
+		_t(Vector2(0, TRAY_Y + 42), T.s("pin_load2"), 12, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
 	elif not pf.started:
-		_t(Vector2(0, TRAY_Y + 30), T.s("m_hint_pull") if pf.pulls == 0 else T.s("m_hint_drop"), 13, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
+		_t(Vector2(0, TRAY_Y + 30), T.s("m_hint_armed") if pf.free_left > 0 else T.s("m_hint_drop"), 13, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
 	elif not pf.done():
 		_t(Vector2(0, TRAY_Y + 30), T.s("pin_more_ball"), 12, TvScreen.C_ACCENT, W, HORIZONTAL_ALIGNMENT_CENTER)
 	for k in pf.tray.size():

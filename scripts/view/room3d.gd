@@ -10,6 +10,11 @@ const TVK := 1.3                                 # TV 크기 (12-01 사용자 "�
 const TV_BASE := Vector3(-0.6, 0.76, -0.7)       # TV 앞 아래 가운데 (책상 위)
 const TV_POS := TV_BASE + Vector3(-0.02, 0.33, 0.028) * TVK   # TV 유리 가운데
 const TV_SIZE := Vector2(0.64, 0.48) * TVK
+# TV 오른쪽에 붙은 배출함 (12-01 사용자 "TV에서 물건 나오는 곳 따로 만들어 슬롯머신과 TV 사이 … TV랑 딱 붙어있는 느낌")
+const DISP := Vector3(0.044, 0.93, -0.91)        # 가운데 (TV 오른쪽 옆 x -0.041 에 딱 붙음 · 앞면 = TV 앞면 z -0.7)
+const DISP_SLIT := Vector3(0.044, 1.0, -0.69)    # 티켓 나오는 틈
+const DISP_BALL := Vector3(0.044, 0.82, -0.69)   # 쇠공 나오는 구멍
+const DISP_CUP := Vector3(0.044, 0.77, -0.6)     # 쇠공 컵
 const FOV := 50.0
 
 var coins := 0
@@ -96,8 +101,8 @@ func view_xf(v: String) -> Transform3D:
 			var d := (TV_SIZE.y * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))
 			if _tvwide:
 				# 진 판 결과: 조금 물러나 TV 아래 책상까지 (티켓 · 쇠공이 나오는 것이 보이게)
-				var c := TV_POS + Vector3(0.12, -0.17, 0)
-				t.origin = c + Vector3(0, 0.08, d * 1.45)
+				var c := TV_POS + Vector3(0.3, -0.17, 0)
+				t.origin = c + Vector3(0.05, 0.1, d * 1.6)
 				return t.looking_at(c, Vector3.UP)
 			t.origin = TV_POS + Vector3(0, 0, d)
 			return t.looking_at(TV_POS, Vector3.UP)
@@ -305,12 +310,16 @@ func _build_desk() -> void:
 	for p in [Vector3(-1.48, 0.355, -1.2), Vector3(0.28, 0.355, -1.2), Vector3(-1.48, 0.355, -0.5), Vector3(0.28, 0.355, -0.5)]:
 		B3.box(self, Vector3(0.05, 0.71, 0.05), p, wood)
 	_coin_root = Node3D.new()
-	_coin_root.position = Vector3(0.02, 0.76, -0.62)
+	_coin_root.position = Vector3(0.17, 0.76, -0.6)
 	add_child(_coin_root)
 	# 달력 (책상 왼쪽)
 	var cal := B3.box(self, Vector3(0.22, 0.26, 0.02), Vector3(-1.36, 0.89, -0.55), B3.mat(Color(0.92, 0.9, 0.84)), Vector3(-15, 20, 0))
 	B3.box(cal, Vector3(0.22, 0.06, 0.021), Vector3(0, 0.1, 0.001), B3.mat(Color(0.75, 0.15, 0.12)))
 	_cal = B3.label(cal, "", Vector3(0, -0.03, 0.012), 0.028, Color(0.1, 0.08, 0.06))
+
+## 하루 끝에 동전이 쓸려 가는 곳 (책상 동전 더미)
+func coin_spot() -> Vector3:
+	return _coin_root.global_position + Vector3(0.03, 0.04, 0)
 
 ## TV 앞 아래 가운데 기준 자리 → 방 자리 (TVK 배)
 static func _tp(off: Vector3) -> Vector3:
@@ -336,6 +345,19 @@ func _build_tv() -> void:
 	B3.box(self, Vector3(0.1, 0.56, 0.01) * TVK, _tp(Vector3(0.365, 0.33, 0.003)), dark)
 	for k in 2:
 		B3.cyl(self, 0.03 * TVK, 0.03, _tp(Vector3(0.365, 0.48 - k * 0.12, 0.015)), B3.mat(Color(0.75, 0.7, 0.6), 0.4, 0.3), Vector3(90, 0, 0))
+	# 배출함 (TV 와 같은 나무 몸통 · 오른쪽 옆에 붙음): 위 틈 = 레버 티켓 · 아래 구멍 + 컵 = 쇠공
+	B3.box(self, Vector3(0.17, 0.34, 0.42), DISP, body)
+	B3.box(self, Vector3(0.14, 0.3, 0.01), Vector3(DISP.x, DISP.y, -0.703), B3.mat(Color(0.2, 0.14, 0.09), 0.6))
+	var brass := B3.mat(Color(0.85, 0.68, 0.35), 0.35, 0.8)
+	B3.box(self, Vector3(0.12, 0.03, 0.012), DISP_SLIT + Vector3(0, 0, -0.005), brass)
+	B3.box(self, Vector3(0.1, 0.008, 0.014), DISP_SLIT + Vector3(0, 0, -0.003), B3.mat(Color(0.01, 0.01, 0.01)))
+	B3.cyl(self, 0.03, 0.014, DISP_BALL + Vector3(0, 0, -0.005), brass, Vector3(90, 0, 0))
+	B3.cyl(self, 0.022, 0.016, DISP_BALL + Vector3(0, 0, -0.003), B3.mat(Color(0.01, 0.01, 0.01)), Vector3(90, 0, 0))
+	B3.box(self, Vector3(0.03, 0.012, 0.1), DISP_BALL + Vector3(0, -0.03, 0.04), brass, Vector3(-25, 0, 0))
+	B3.cyl(self, 0.065, 0.012, DISP_CUP + Vector3(0, -0.004, 0), brass)
+	B3.cyl(self, 0.068, 0.03, DISP_CUP + Vector3(0, 0.01, 0), B3.mat(Color(0.85, 0.68, 0.35, 0.35), 0.35, 0.8))
+	B3.ball(self, 0.012, DISP_SLIT + Vector3(0.0, 0.05, -0.004), B3.mat(Color(1.0, 0.75, 0.2), 0.4, 0.0, 1.5))
+	B3.label(self, "OUT", DISP_SLIT + Vector3(0, 0.085, -0.008), 0.02, Color(1.0, 0.85, 0.45))
 	# 토끼 귀 안테나
 	for s in [-1, 1]:
 		B3.cyl(self, 0.004, 0.45 * TVK, _tp(Vector3(s * 0.1, 0.84, -0.3)), B3.mat(Color(0.7, 0.7, 0.7), 0.3, 0.8), Vector3(0, 0, -s * 28))

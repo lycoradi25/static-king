@@ -244,7 +244,7 @@ func _shot_flow() -> void:
 			screen.pops.clear()
 			var pf := game.gamble
 			for k in int(_args.get("pulls", 0)):
-				pf.pull()
+				pf.insert_pull()
 				pf.reel_t = 9.0
 				var spots := [Board.name_to_sq("c6"), Board.name_to_sq("e5"), Board.name_to_sq("d3"), Board.name_to_sq("f6"), Board.name_to_sq("b4"), Board.name_to_sq("g3"), Board.name_to_sq("d7"), Board.name_to_sq("e2"), Board.name_to_sq("c4"), Board.name_to_sq("f4"), Board.name_to_sq("a5"), Board.name_to_sq("h5"), Board.name_to_sq("b6"), Board.name_to_sq("g7"), Board.name_to_sq("e7")]
 				for sq in spots:
@@ -262,8 +262,13 @@ func _shot_flow() -> void:
 				pf.drop(3.6)
 				pf.ball["t"] = float(_args["ballt"])
 			if _args.has("reelt"):
-				pf.pull()
+				pf.insert_pull()
 				pf.reel_t = float(_args["reelt"])
+			if _args.has("armed"):
+				pf.insert_ticket()
+			if _args.has("payout"):
+				# --payout=40 = 배출구로 동전이 쏟아지는 모습 (클로즈업)
+				pf.payout = int(_args["payout"])
 			room.noise = 0.0
 		match scene:
 			"result": game._finish(_args.get("win", "0") == "1", "mated")
