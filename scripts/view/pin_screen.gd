@@ -23,6 +23,9 @@ var hidden_tray := -1
 var _bump := {}                  # 칸 → 통통 크기
 var _pops: Array = []            # [픽셀, 글, 시간]
 var _bits: Array = []            # [픽셀, 속도, 시간]
+var _pinflash := {}              # 못 자리 → 빛 (1 → 0)
+var _combo := 1.0                # 마지막으로 맞은 배수 (화면 위 큰 글씨)
+var _combo_t := 9.0
 
 func _ready() -> void:
 	size = Vector2(W, H)
@@ -60,14 +63,38 @@ static func on_rail(px: Vector2) -> bool:
 func tick(dt: float, pf: PinballFlow) -> void:
 	for h in pf.hit_log:
 		var sq := int(h["sq"])
-		_bump[sq] = 1.35
 		var at := px_of(h["pos"])
+		var m := float(h.get("mult", 1.0))
+		if sq == -4:
+			# 못: 반짝 + 배수만 오름
+			_pinflash[h["pos"]] = 1.0
+			if m > _combo:
+				_combo_t = 0.0
+			_combo = m
+			continue
+		if sq == -3:
+			# 구멍이 공을 위로 뱉음 (배수 처음으로)
+			_pops.append([at + Vector2(0, -14), T.s("pin_spit"), 0.0])
+			_combo = 1.0
+			_combo_t = 0.0
+			continue
+		_bump[sq] = 1.35
+		if m > _combo:
+			_combo_t = 0.0
+		_combo = m
 		if bool(h["broke"]):
 			for b in 7:
 				_bits.append([px_of(Pinball.center(sq)), Vector2(randf_range(-160, 160), randf_range(-200, -40)), 0.0])
 		if int(h["coins"]) > 0:
-			_pops.append([at + Vector2(0, -14), "+%d" % int(h["coins"]), 0.0])
+			_pops.append([at + Vector2(0, -14), ("+%d" % int(h["coins"])) + ("  ×%s" % _mtxt(m) if m > 1.0 else ""), 0.0])
 	pf.hit_log.clear()
+	_combo_t += dt
+	if pf.balls.is_empty():
+		_combo = 1.0
+	for k in _pinflash.keys():
+		_pinflash[k] = float(_pinflash[k]) - dt * 4.0
+		if float(_pinflash[k]) <= 0.0:
+			_pinflash.erase(k)
 	for k in _bump.keys():
 		_bump[k] = lerpf(float(_bump[k]), 1.0, minf(1.0, dt * 10.0))
 	for p in _pops:
@@ -80,6 +107,9 @@ func tick(dt: float, pf: PinballFlow) -> void:
 		b[0] = (b[0] as Vector2) + (b[1] as Vector2) * dt
 	_bits = _bits.filter(func(x: Array) -> bool: return float(x[2]) < 0.7)
 	queue_redraw()
+
+static func _mtxt(m: float) -> String:
+	return str(int(m)) if is_equal_approx(m, floorf(m)) else "%.1f" % m
 
 func _t(p: Vector2, s: String, sz: int, col: Color, w: float = -1, al := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	draw_string(font, p, s, al, w, sz, col)
@@ -121,6 +151,16 @@ func _draw() -> void:
 		var c := px_of(Pinball.center(i))
 		draw_circle(c, SQ * 0.3, Color(0.01, 0.01, 0.01))
 		draw_arc(c, SQ * 0.33, 0, TAU, 24, TvScreen.C_RED, 2.0)
+	# 기본 못 (칸 모서리)
+	for pv in pf.pb.pins():
+		var fl := float(_pinflash.get(pv, 0.0))
+		draw_circle(px_of(pv), 3.0 + 3.0 * fl, Color(0.75, 0.75, 0.72).lerp(Color(1.0, 0.9, 0.4), fl))
+	# 연속 배수 (공이 떨어지는 동안, 오를 때 크게)
+	if not pf.balls.is_empty() and _combo > 1.0:
+		var pop := maxf(0.0, 1.0 - _combo_t * 3.0)
+		var hot := clampf((_combo - 1.0) / 2.0, 0.0, 1.0)
+		var col := TvScreen.C_ACCENT.lerp(TvScreen.C_RED, hot)
+		_t(Vector2(0, BY - 1.3 * SQ + 30), "×" + _mtxt(_combo), int(26 + 10 * hot + 14 * pop), col, W, HORIZONTAL_ALIGNMENT_CENTER)
 	# 레버 더 (돈)
 	if pf.can_pull() and pf.free_left <= 0:
 		var lb := lever_btn()
@@ -203,7 +243,10 @@ func _token(c: Vector2, pc: Dictionary, k: float, sel: bool) -> void:
 		return
 	if Pieces.badge(code) != "":
 		draw_string(pfont, c + Vector2(r * 0.25, -r * 0.45), Pieces.badge(code), HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * k), Color(0.1, 0.5, 0.45))
-	_t(c + Vector2(r * 0.45, r + 2), str(int(pc["hp"])), int(11 * k), TvScreen.C_RED)
+	# 달아오름: 오늘 많이 맞을수록 빨간 테두리 (12-01 기물은 안 부서짐)
+	var heat := clampf(float(pc.get("heat", 0)) / 12.0, 0.0, 1.0)
+	if heat > 0.0:
+		draw_arc(c, r + 1, 0, TAU, 24, Color(1.0, 0.35 - 0.25 * heat, 0.1, 0.35 + 0.6 * heat), 2.0 + 3.0 * heat)
 
 static func _pos_at(b: Dictionary, t: float) -> Vector2:
 	var path: PackedVector2Array = b["res"]["path"]

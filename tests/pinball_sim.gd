@@ -21,6 +21,7 @@ func _init() -> void:
 	var ends := {}
 	var hits := 0
 	var times := 0.0
+	var mults := 0.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	for d in days:
@@ -42,19 +43,28 @@ func _init() -> void:
 				var fs := pb.free_squares().filter(func(i: int) -> bool: return i >= 8 and i < 56)
 				if fs.is_empty():
 					continue
-				pb.place(fs[rng.randi_range(0, fs.size() - 1)], str(s["code"]), k in j["gold"])
+				var at: int = fs[rng.randi_range(0, fs.size() - 1)]
+				if a.has("auto"):
+					# --auto = 게임의 저절로 자리 (PinballFlow.AUTO) 순서대로
+					for nm in PinballFlow.AUTO:
+						var q := Board.name_to_sq(nm)
+						if pb.can_place(q) and not pb.pieces.has(q):
+							at = q
+							break
+				pb.place(at, str(s["code"]), k in j["gold"])
 		for b in nb:
 			var r := pb.drop(rng.randf_range(0.5, 7.5))
 			day += int(r["coins"])
 			ends[r["end"]] = int(ends.get(r["end"], 0)) + 1
 			hits += r["hits"].size()
 			times += float(r["time"])
+			mults += float(r.get("best_mult", 1.0))
 		tot.append(day)
 	tot.sort()
 	var sum := 0
 	for v in tot:
 		sum += v
-	print("PIN days=%d levers=%d balls=%d avg=%.1f p10=%d p50=%d p90=%d hits/ball=%.1f sec/ball=%.1f ends=%s" % [days, lev, nb, float(sum) / days, tot[days / 10], tot[days / 2], tot[days * 9 / 10], float(hits) / (days * nb), times / (days * nb), ends])
+	print("PIN days=%d levers=%d balls=%d avg=%.1f p10=%d p50=%d p90=%d hits/ball=%.1f sec/ball=%.1f mult=%.2f ends=%s" % [days, lev, nb, float(sum) / days, tot[days / 10], tot[days / 2], tot[days * 9 / 10], float(hits) / (days * nb), times / (days * nb), mults / (days * nb), ends])
 	# 결정적인가
 	var p1 := Pinball.new(5)
 	var p2 := Pinball.new(5)

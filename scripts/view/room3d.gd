@@ -90,7 +90,7 @@ func _ready() -> void:
 	_targets.append([machine.aabb(), "machine"])
 	_targets.append([AABB(Vector3(-1.6, 0.6, -1.3), Vector3(2.0, 0.2, 0.9)), "desk"])
 	_targets.append([AABB(Vector3(-2.15, 0.95, 2.4), Vector3(1.4, 0.9, 0.1)), "board"])
-	_targets.append([AABB(Vector3(-0.6, 0.75, 1.95), Vector3(1.2, 0.8, 0.55)), "term"])
+	_targets.append([AABB(Vector3(-0.85, 0.75, 1.75), Vector3(1.7, 1.1, 0.8)), "term"])
 	_targets.append([AABB(Vector3(0.86, 0.0, 1.85), Vector3(0.88, 2.25, 0.7)), "vend"])
 
 ## 시선마다 카메라 자리

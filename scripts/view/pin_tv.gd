@@ -66,8 +66,9 @@ static func board(s: TvScreen) -> void:
 		if bool(pc["gold"]):
 			s.draw_circle(r.get_center(), 21.0, Color(1.0, 0.78, 0.3, 0.55))
 		s._piece(r.position, str(pc["code"]).to_upper())
-		# 버팀 (남은 횟수)
-		s.txt(r.position + Vector2(30, 46), str(int(pc["hp"])), 9, TvScreen.C_ACCENT)
+		# 달아오름 (맞은 수)
+		if int(pc.get("heat", 0)) > 0:
+			s.txt(r.position + Vector2(30, 46), "%d" % int(pc["heat"]), 9, TvScreen.C_RED)
 	if pf.sel_sq >= 0:
 		s.draw_rect(s.sq_rect(pf.sel_sq), Color(1.0, 0.9, 0.4, 0.45))
 	if pf.cur_tray() >= 0 or pf.sel_sq >= 0:

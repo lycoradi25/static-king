@@ -419,13 +419,19 @@ func finish() -> void:
 
 func _pay(h: Dictionary) -> int:
 	var c := int(h["coins"])
+	# 소리: 연속 배수가 오를수록 음이 올라감 (12-01 💡 도파민 "점점 커지는 피드백")
+	var pitch := 1.0 + 0.18 * (float(h.get("mult", 1.0)) - 1.0)
 	if c > 0:
 		g.run.add(c)
 		day_won += c
-		g.fx.emit("sfx", {"k": "coin"})
+		g.fx.emit("sfx", {"k": "coin", "pitch": pitch})
+	elif int(h["sq"]) == -4:
+		g.fx.emit("sfx", {"k": "click", "pitch": pitch})
+	elif int(h["sq"]) == -3:
+		g.fx.emit("sfx", {"k": "static"})
 	var sq := int(h["sq"])
 	if shown.has(sq):
-		shown[sq]["hp"] = maxi(0, int(shown[sq]["hp"]) - 1)
+		shown[sq]["heat"] = int(shown[sq].get("heat", 0)) + 1
 	if bool(h["broke"]):
 		shown.erase(sq)
 		g.fx.emit("sfx", {"k": "capture"})

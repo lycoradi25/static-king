@@ -4,7 +4,7 @@ extends Node3D
 ## room3d.gd 에서 나눔 (300줄 규칙). 시선 · 다가가기는 room3d.gd.
 
 const TERM_SIZE := Vector2(0.84, 0.49)   # 유리 (단말기 기준). 방에서 크기 = × TERM_K
-const TERM_K := 1.15                      # 12-01 사용자 "크기 좀 다 키워봐"
+const TERM_K := 1.7                       # 12-01 사용자 "크기 좀 다 키워봐" 1.15 → "디바이스 사이즈를 키우라고 … 꽉 차게 확대 안 해도 잘 보이게" 1.7
 const VEND_K := 1.25
 const CORK_K := 1.2
 
@@ -49,7 +49,7 @@ func _ready() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lb.width = 0.18 / lb.pixel_size
 		_notes.append([nt, lb])
-	var tbox := B3.box(root, Vector3(0.98, 0.62, 0.42), Vector3(0.0, 1.13, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
+	var tbox := B3.box(root, Vector3(0.98, 0.62, 0.42), Vector3(0.0, 0.75 + 0.31 * TERM_K, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
 	tbox.scale = Vector3.ONE * TERM_K
 	B3.box(tbox, Vector3(0.9, 0.54, 0.01), Vector3(0, 0.01, 0.21), B3.mat(Color(0.1, 0.1, 0.08)))
 	var tvp := SubViewport.new()
@@ -72,7 +72,7 @@ func _ready() -> void:
 	term_glass.material_override = tm
 	term_glass.position = Vector3(0, 0.01, 0.216)
 	tbox.add_child(term_glass)
-	B3.box(root, Vector3(1.2, 0.75, 0.55), Vector3(0.0, 0.375, -1.8), B3.mat(Color(0.3, 0.2, 0.12)))
+	B3.box(root, Vector3(1.5, 0.75, 0.75), Vector3(0.0, 0.375, -1.8), B3.mat(Color(0.3, 0.2, 0.12)))
 	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.3, 0.9 * VEND_K, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
 	vend.scale = Vector3.ONE * VEND_K
 	B3.box(vend, Vector3(0.6, 1.05, 0.01), Vector3(0, 0.2, 0.278), B3.mat(Color(0.08, 0.06, 0.05)))

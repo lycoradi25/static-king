@@ -304,14 +304,12 @@ func _run_state() -> void:
 		if r["end"] != "drain":
 			ends_ok = false
 	check("핀볼: 빈 판 공 60개 모두 바닥으로", ends_ok)
-	# 공 바로 아래 기물: 부딪히면 돈, 버팀이 줄고 다 되면 깨짐
+	# 공 바로 아래 기물: 부딪히면 돈, 안 깨지고 달아오름 (12-01 사용자 "기물들 부서지는거 빼면")
 	var ph := Pinball.new(3)
 	ph.place(Board.name_to_sq("d6"), "r")
-	var hp0: int = ph.pieces[Board.name_to_sq("d6")]["hp"]
 	var dh := ph.drop(3.5)
 	check("핀볼: 룩 아래로 떨어뜨리면 부딪힘 · 돈 3 이상", dh["hits"].size() >= 1 and int(dh["coins"]) >= 3, str(dh["coins"]))
-	check("핀볼: 부딪히면 버팀이 줆", not ph.pieces.has(Board.name_to_sq("d6")) or int(ph.pieces[Board.name_to_sq("d6")]["hp"]) < hp0)
-	check("핀볼: 버팀 = 갈래 + 강화 단계 (폰 3 · 룩 5 · 창병 4)", ph.hp_of("p") == 3 and ph.hp_of("r") == 5 and ph.hp_of("lance") == 3 + Pieces.tier("lance"))
+	check("핀볼: 부딪히면 달아오름 (heat)", int(ph.pieces[Board.name_to_sq("d6")]["heat"]) >= 1)
 	var pbk := Pinball.new(4)
 	pbk.place(Board.name_to_sq("d6"), "p")
 	var broke := false
@@ -319,7 +317,43 @@ func _run_state() -> void:
 		for h in pbk.drop(3.5)["hits"]:
 			if bool(h["broke"]):
 				broke = true
-	check("핀볼: 폰은 몇 번 맞으면 깨짐", broke and not pbk.pieces.has(Board.name_to_sq("d6")))
+	check("핀볼: 폰을 12번 쳐도 안 깨짐", not broke and pbk.pieces.has(Board.name_to_sq("d6")))
+	Pinball.cfg().set_value("ball", "break", 1.0)
+	var pbo := Pinball.new(4)
+	pbo.place(Board.name_to_sq("d6"), "p")
+	for t in 12:
+		pbo.drop(3.5)
+	Pinball.cfg().set_value("ball", "break", 0.0)
+	check("핀볼: break=1 이면 예전처럼 깨짐", not pbo.pieces.has(Board.name_to_sq("d6")))
+	# 기본 못: 빈 판에 깔리고, 기물 둘레에는 없음 · 못에 맞으면 배수만 오름 (돈 0)
+	var ppn := Pinball.new(8)
+	var np0 := ppn.pins().size()
+	ppn.place(Board.name_to_sq("d5"), "n")
+	check("기본 못: 빈 판 25개 · 기물 둘레엔 없음", np0 == 25 and ppn.pins().size() < np0, "%d %d" % [np0, ppn.pins().size()])
+	var pin_hit := false
+	var pin_money := 0
+	for t in 10:
+		for h in Pinball.new(20 + t).drop(0.6 + t * 0.7)["hits"]:
+			if int(h["sq"]) == -4:
+				pin_hit = true
+				pin_money += int(h["coins"])
+	check("기본 못: 공이 맞음 · 돈은 0", pin_hit and pin_money == 0)
+	# 연속 배수: 기물이 많은 판에서 배수가 오름 · 과열 뒤엔 돈 없음
+	var pcm := Pinball.new(12)
+	for nm in ["d6", "e5", "c5", "f6", "d4", "f4", "b6", "c7", "e7", "g5", "b4", "e3"]:
+		pcm.place(Board.name_to_sq(nm), "n")
+	var best := 1.0
+	var paid_after := 0
+	for t in 6:
+		var rr := pcm.drop(1.5 + t)
+		best = maxf(best, float(rr["best_mult"]))
+		var nh := 0
+		for h in rr["hits"]:
+			if int(h["sq"]) >= 0 or int(h["sq"]) == -4:
+				nh += 1
+				if nh > int(Pinball.num("ball", "hits_max", 20)) + 2:
+					paid_after += int(h["coins"])
+	check("연속 배수가 오름 (×1.5 넘음) · 과열 뒤 돈 0", best > 1.5 and paid_after == 0, "%s %d" % [best, paid_after])
 	# 장애물: 막기만 (돈 0 · 안 깨짐)
 	var po := Pinball.new(5)
 	po.place_obstacle(Board.name_to_sq("d6"), "q")
@@ -329,8 +363,12 @@ func _run_state() -> void:
 	# 구멍: 공 바로 아래면 빠짐
 	var pho := Pinball.new(6)
 	pho.holes.append(Board.name_to_sq("d7"))
+	var hd1 := pho.drop(3.5)
+	check("구멍: 처음엔 위로 뱉음 (공은 삶)", hd1["end"] != "hole" and hd1["hits"].any(func(h: Dictionary) -> bool: return int(h["sq"]) == -3), str(hd1["end"]))
+	Pinball.cfg().set_value("ball", "hole_spit", 0.0)
 	var hd2 := pho.drop(3.5)
-	check("구멍: 공이 빠짐", hd2["end"] == "hole", str(hd2["end"]))
+	Pinball.cfg().set_value("ball", "hole_spit", 1.0)
+	check("구멍: 뱉기를 다 쓰면 빠짐", hd2["end"] == "hole", str(hd2["end"]))
 	check("구멍 칸에는 못 놓음", not pho.place(Board.name_to_sq("d7"), "p"))
 	var pdig := Pinball.new(7)
 	pdig.dig_holes(4)
@@ -369,7 +407,7 @@ func _run_state() -> void:
 	check("오늘 밤 기물도 엔진 걸음에 들어감", "centaur" in tr.engine_codes())
 	tr.tonight_now = []
 	check("다음 판은 원래대로", Board.from_fen(tr.start_fen()).sq[Board.name_to_sq("e2")] == "P")
-	check("레버 값 = cfg 대로 오름", Slot.lever_price(0) == 4 and Slot.lever_price(1) == 8 and Slot.lever_price(2) == 16)
+	check("레버 값 = cfg 대로 오름", Slot.lever_price(0) == 5 and Slot.lever_price(1) == 12 and Slot.lever_price(2) == 30)
 	var lr := RandomNumberGenerator.new()
 	lr.seed = 1
 	var lr2 := RandomNumberGenerator.new()
@@ -390,17 +428,17 @@ func _run_state() -> void:
 	check("단말기: 두 번째 값 5", Odds.tune_price(oq) == 5)
 	var q0 := Slot.chance(Odds.symbols(oq), Slot.QUEEN)
 	check("단말기: 기계 퀸 줄이기 → 꽝 확률 줆", Odds.cut_queen(oq) and Slot.chance(Odds.symbols(oq), Slot.QUEEN) < q0)
-	check("단말기: 폰 종족 1단계 → 폰 버팀 +1", Odds.up_tribe(oq, "p") and Odds.tribe_lv(oq, "p") == 1)
+	check("단말기: 폰 종족 1단계", Odds.up_tribe(oq, "p") and Odds.tribe_lv(oq, "p") == 1)
 	var pt := Pinball.new(1)
 	pt.tribe = Odds.tribe(oq)
-	check("종족 강화가 핀볼에: 폰 버팀 4 · 돈 2", pt.hp_of("p") == 4 and pt.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
+	check("종족 강화가 핀볼에: 폰 돈 2", pt.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
 	# 부적 (14차): 핀볼에 들어감
 	var cr2 := RunState.new(3)
 	cr2.charms.assign(["frame", "tough"])
-	check("금 테: 바로 아래 강철 받침 ×2 = 버팀 +2", Charms.total(cr2, "tough") == 2)
+	check("금 테: 바로 아래 강철 받침 ×2 = 튕김 +2단계", Charms.total(cr2, "tough") == 2)
 	var pm := Pinball.new(1)
 	pm.mods = {"tough": 2, "pawn": 1}
-	check("부적 mods: 폰 버팀 5 · 돈 2", pm.hp_of("p") == 5 and pm.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
+	check("부적 mods: 폰 돈 2", pm.base_money({"obst": false, "look": "p", "tier": 0}) == 2)
 	var psv := Pinball.new(9)
 	psv.mods = {"safety": 1}
 	var dsv := psv.drop(4.0)

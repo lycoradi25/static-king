@@ -98,7 +98,7 @@ func _on_fx(kind: String, d: Dictionary) -> void:
 			if d.has("delay"):
 				get_tree().create_timer(d["delay"]).timeout.connect(func() -> void: sfx.play(d["k"]))
 			else:
-				sfx.play(d["k"])
+				sfx.play(d["k"], float(d.get("pitch", 1.0)))
 
 ## 마우스: 왼쪽 = 누르기 · 끌기 · 두 번 누르기 (트리에서 사기), 오른쪽 = 닫기 (ESC 와 같음)
 ## 키: ESC 닫기 · 스페이스/엔터 다음으로 · Z/백스페이스 되돌리기 (상점) · F11 전체 화면 (11-30 사용자 "편의성 개선하자")
