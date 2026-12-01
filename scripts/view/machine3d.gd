@@ -255,14 +255,10 @@ func press(cam: Camera3D, p: Vector2) -> void:
 		if pf.pull():
 			_lever_t = 0.0
 		return
-	# 손 기물이 있으면 어디를 눌러도 정해 둔 칸에 하나씩 (12-01 사용자 "클릭하면 순서대로 배치")
-	if not pf.tray.is_empty() and px.x >= 0 and px.x <= PinScreen.W and px.y >= 0 and px.y <= PinScreen.H:
-		pf.place_next()
-		return
 	var i := Pinball.sq_at(PinScreen.board_of(px))
 	if i < 0:
 		return
-	var had_sel := pf.sel_tray >= 0 or pf.sel_sq >= 0
+	var had_sel := pf.sel_sq >= 0
 	pf.click(i)
 	if not had_sel and pf.sel_sq == i:
 		_drag = {"sq": i, "at": p, "moved": false}

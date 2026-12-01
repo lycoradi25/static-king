@@ -187,6 +187,7 @@ func pull() -> bool:
 		note = T.s("pin_queen3") if qn >= 3 else T.s("pin_queen")
 		g.fx.emit("sfx", {"k": "lose" if qn >= 3 else "static", "delay": REEL_T})
 	g.fx.emit("lever", {})
+	PlayLog.add(g, "lever", {"reels": reels.map(func(r: Dictionary) -> String: return str(r["id"])), "triple": tl, "jackpot": bool(judge["jackpot"]), "paid_n": paid, "free_left": free_left})
 	return true
 
 ## 손 기물이 저절로 갈 자리 (12-01 사용자 "자동으로 지정되고 클릭하면 순서대로 배치되게"): 가운데부터 엇갈린 핀볼 모양
@@ -217,14 +218,24 @@ func place_next() -> bool:
 		return false
 	return place_from_tray(0, p[0])
 
-## 판 칸을 누름 (TV 판 · 기계 판 둘 다)
+## 지금 든 손 기물 (12-01 사용자 "기물 가장 왼쪽 것이 자동으로 선택 된 상태라서 원하는 자리 클릭 만으로 배치"):
+## 따로 고른 것이 없으면 가장 왼쪽 (0). 손이 비었으면 -1
+func cur_tray() -> int:
+	if started or tray.is_empty() or sel_sq >= 0:
+		return -1
+	if sel_tray >= 0 and sel_tray < tray.size():
+		return sel_tray
+	return 0
+
+## 판 칸을 누름 (TV 판 · 기계 판 둘 다): 손에 기물이 있으면 든 기물을 그 칸에 → 다음 왼쪽 기물이 저절로 들림.
+## 이미 놓은 내 기물을 누르면 그 기물을 고름 (다음 누른 칸으로 옮김 · 끌기도 됨)
 func click(i: int) -> void:
 	if i < 0 or started:
 		return
-	if sel_tray >= 0:
-		place_from_tray(sel_tray, i)
-		return
 	var mine := pb.pieces.has(i) and not bool(pb.pieces[i]["obst"])
+	if cur_tray() >= 0 and not mine:
+		place_from_tray(cur_tray(), i)
+		return
 	if sel_sq >= 0:
 		if i != sel_sq and pb.can_place(i):
 			var a: Dictionary = pb.pieces[sel_sq]
@@ -255,7 +266,7 @@ func click_tray(k: int) -> void:
 	if k < 0 or k >= tray.size():
 		sel_tray = -1
 		return
-	sel_tray = -1 if sel_tray == k else k
+	sel_tray = k
 	g.fx.emit("sfx", {"k": "click"})
 
 ## 손 기물 k 를 칸 i 에 (끌어 놓기 · 두 번 누르기). 내 기물이 있던 칸이면 그 기물은 손으로
@@ -370,6 +381,7 @@ func press(id: String) -> void:
 		"drop": drop(last_x)
 		"continue":
 			finish()
+			PlayLog.add(g, "morning", {"won": day_won, "pulls": pulls, "paid": paid, "balls": balls_total, "balls_left": balls_left, "hits": hit_log.size(), "pieces": pb.pieces.size(), "obst": _obst_n()})
 			g.shop.open()
 		_:
 			if id.begins_with("tray:"):

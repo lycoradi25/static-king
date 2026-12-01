@@ -39,7 +39,15 @@ func resume() -> void:
 	else:
 		g.start_stage()
 
+## 누를 때마다 돈이 바뀌면 기록 (산 것 · 낸 것, PlayLog)
 func press(id: String) -> void:
+	var c0 := g.run.coins
+	var st := g.state
+	_press(id)
+	if g.run.coins != c0:
+		PlayLog.add(g, "spend" if g.run.coins < c0 else "gain", {"id": id, "where": Game.St.keys()[st], "d": g.run.coins - c0})
+
+func _press(id: String) -> void:
 	if id == "noop" or g.result_hold():
 		return
 	g.fx.emit("sfx", {"k": "click"})
@@ -90,6 +98,7 @@ func press(id: String) -> void:
 					var amt := g.mission.tribute_amount()
 					if rs.coins < amt:
 						g.broke = true
+						PlayLog.add(g, "broke", {"tribute": amt})
 						clear_run()
 						g.go_state(Game.St.END)
 						g.fx.emit("sfx", {"k": "lose"})

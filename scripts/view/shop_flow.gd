@@ -113,6 +113,7 @@ func _press(id: String) -> void:
 			g.fuse = {}
 			undo.clear()
 			g.tut.on_continue()
+			PlayLog.add(g, "shop_done", {"army": PlayLog.army(g.run), "charms": g.run.charms.duplicate(), "bought": g.run.bought})
 			g.start_stage()
 		_:
 			if id.begins_with("up:") and g.shop_sel >= 0:

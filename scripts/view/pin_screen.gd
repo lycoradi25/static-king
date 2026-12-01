@@ -121,14 +121,6 @@ func _draw() -> void:
 		var c := px_of(Pinball.center(i))
 		draw_circle(c, SQ * 0.3, Color(0.01, 0.01, 0.01))
 		draw_arc(c, SQ * 0.33, 0, TAU, 24, TvScreen.C_RED, 2.0)
-	# 손 기물이 저절로 갈 자리 (순서 번호, 첫 자리는 밝게)
-	if not pf.started and not pf.tray.is_empty():
-		var pl := pf.plan()
-		for j in pl.size():
-			var cc := px_of(Pinball.center(pl[j]))
-			var a := 0.9 if j == 0 else 0.35
-			draw_arc(cc, SQ * 0.36, 0, TAU, 24, Color(TvScreen.C_TUT, a), 2.0)
-			_t(cc + Vector2(-20, 6), str(j + 1), 16 if j == 0 else 12, Color(TvScreen.C_TUT, a), 40, HORIZONTAL_ALIGNMENT_CENTER)
 	# 레버 더 (돈)
 	if pf.can_pull() and pf.free_left <= 0:
 		var lb := lever_btn()
@@ -139,7 +131,7 @@ func _draw() -> void:
 	# 고른 칸 · 놓을 칸
 	if pf.sel_sq >= 0:
 		draw_rect(Rect2(px_of(Pinball.center(pf.sel_sq) - Vector2(0.5, 0.5)), Vector2(SQ, SQ)), Color(1.0, 0.9, 0.4, 0.4))
-	if pf.sel_tray >= 0 or pf.sel_sq >= 0 or not drag_node.is_empty():
+	if pf.cur_tray() >= 0 or pf.sel_sq >= 0 or not drag_node.is_empty():
 		var hb := board_of(hover)
 		var hv := Pinball.sq_at(hb)
 		if hv >= 0 and pf.pb.can_place(hv):
@@ -175,7 +167,7 @@ func _draw() -> void:
 	for p in _pops:
 		var a := 1.0 - float(p[2]) / 0.9
 		_t((p[0] as Vector2) - Vector2(30, 0), str(p[1]), 15, Color(TvScreen.C_ACCENT, a), 60, HORIZONTAL_ALIGNMENT_CENTER)
-	# 손 기물 (누를 때마다 1번 자리부터)
+	# 손 기물 (가장 왼쪽이 저절로 들림 → 칸 누르기)
 	if not pf.tray.is_empty():
 		_t(Vector2(0, TRAY_Y + 16), T.s("pin_auto_hint"), 12, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
 	elif not pf.started:
@@ -186,7 +178,7 @@ func _draw() -> void:
 		if k == hidden_tray:
 			continue
 		var t: Dictionary = pf.tray[k]
-		_token(tray_px(k), {"code": t["code"], "gold": t["gold"], "obst": false, "hp": Pinball.new().hp_of(str(t["code"]))}, 0.8, k == pf.sel_tray)
+		_token(tray_px(k), {"code": t["code"], "gold": t["gold"], "obst": false, "hp": Pinball.new().hp_of(str(t["code"]))}, 0.8, k == pf.cur_tray())
 	if not drag_node.is_empty():
 		_token(hover, drag_node, 1.1, true)
 

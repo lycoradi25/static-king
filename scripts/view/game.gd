@@ -326,6 +326,7 @@ func _finish(white_won: bool, reason: String) -> void:
 	if not white_won:
 		money.on_loss()
 	tut.on_result(white_won)
+	PlayLog.game_end(self, white_won, reason)
 	if logging:
 		ev_log.append({"k": "end", "moves": moves_used, "win": white_won, "earned": earned, "reason": reason})
 	go_state(St.RESULT)

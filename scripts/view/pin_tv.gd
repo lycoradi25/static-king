@@ -35,7 +35,7 @@ static func side(s: TvScreen) -> void:
 			var t: Dictionary = pf.tray[k]
 			var r := Rect2(X + (k % 6) * 30, y + (k / 6) * 30, 28, 28)
 			s.draw_rect(r, Color(0.3, 0.25, 0.1, 0.8) if bool(t["gold"]) else Color(0, 0, 0, 0.4))
-			if k == pf.sel_tray:
+			if k == pf.cur_tray():
 				s.draw_rect(r, TvScreen.C_TUT, false, 2.0)
 			s._piece(r.position, str(t["code"]).to_upper(), 28.0 / TvScreen.SQ)
 			s._buttons.append([r, "tray:%d" % k])
@@ -70,7 +70,7 @@ static func board(s: TvScreen) -> void:
 		s.txt(r.position + Vector2(30, 46), str(int(pc["hp"])), 9, TvScreen.C_ACCENT)
 	if pf.sel_sq >= 0:
 		s.draw_rect(s.sq_rect(pf.sel_sq), Color(1.0, 0.9, 0.4, 0.45))
-	if pf.sel_tray >= 0 or pf.sel_sq >= 0:
+	if pf.cur_tray() >= 0 or pf.sel_sq >= 0:
 		var hv := s.board_sq(s.hover)
 		if hv >= 0 and pf.pb.can_place(hv):
 			s.draw_rect(s.sq_rect(hv).grow(-2), Color(TvScreen.C_TUT, 0.8), false, 2.0)

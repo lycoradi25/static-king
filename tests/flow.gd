@@ -46,7 +46,8 @@ func _init() -> void:
 	while not g.gamble.pb.can_place(dsq2) or g.gamble.pb.pieces.has(dsq2):
 		dsq2 -= 1
 	g.click_square(dsq2)
-	check("놓은 기물 누르고 → 다른 칸 = 옮기기", g.gamble.pb.pieces.has(dsq2) and not g.gamble.pb.pieces.has(dsq))
+	check("놓은 기물 누르고 → 다른 칸 = 옮기기 (손에 기물이 있어도)", g.gamble.pb.pieces.has(dsq2) and not g.gamble.pb.pieces.has(dsq))
+	check("옮긴 뒤 다시 왼쪽 기물이 들림", g.gamble.tray.is_empty() or g.gamble.cur_tray() == 0)
 	var cp0 := g.run.coins
 	check("공 떨어뜨리기", g.gamble.drop(Pinball.center(dsq2).x) and g.gamble.spinning() and g.gamble.balls_left == 2)
 	check("공이 떨어진 뒤에는 레버 · 놓기 끝", not g.gamble.can_pull())
