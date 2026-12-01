@@ -89,9 +89,9 @@ func _ready() -> void:
 	_targets.append([AABB(_tp(Vector3(-0.45, 0, -0.55)), Vector3(0.9, 0.7, 0.62) * TVK), "tv"])
 	_targets.append([machine.aabb(), "machine"])
 	_targets.append([AABB(Vector3(-1.6, 0.6, -1.3), Vector3(2.0, 0.2, 0.9)), "desk"])
-	_targets.append([AABB(Vector3(-2.15, 0.95, 2.4), Vector3(1.4, 0.9, 0.1)), "board"])
-	_targets.append([AABB(Vector3(-0.85, 0.75, 1.75), Vector3(1.7, 1.1, 0.8)), "term"])
-	_targets.append([AABB(Vector3(0.86, 0.0, 1.85), Vector3(0.88, 2.25, 0.7)), "vend"])
+	_targets.append([AABB(Vector3(-2.32, 0.95, 2.4), Vector3(1.4, 0.9, 0.1)), "board"])
+	_targets.append([AABB(Vector3(-0.93, 0.8, 2.36), Vector3(1.86, 1.2, 0.12)), "term"])
+	_targets.append([AABB(Vector3(0.94, 0.0, 1.85), Vector3(0.88, 2.25, 0.7)), "vend"])
 
 ## 시선마다 카메라 자리
 func view_xf(v: String) -> Transform3D:
@@ -112,15 +112,15 @@ func view_xf(v: String) -> Transform3D:
 			t.origin = Vector3(-0.1, 1.45, -0.5)
 			return t.looking_at(Vector3(0.0, 1.25, 2.4), Vector3.UP)
 		"board":
-			t.origin = Vector3(-1.45, 1.4, 1.35)
-			return t.looking_at(Vector3(-1.45, 1.4, 2.45), Vector3.UP)
+			t.origin = Vector3(-1.62, 1.4, 1.35)
+			return t.looking_at(Vector3(-1.62, 1.4, 2.45), Vector3.UP)
 		"term":
 			var tc := back.term_glass.global_position
 			t.origin = tc + Vector3(0, 0, -((BackWall3D.TERM_SIZE.y * BackWall3D.TERM_K * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))))
 			return t.looking_at(tc, Vector3.UP)
 		"vend":
-			t.origin = Vector3(1.3, 1.45, 0.15)
-			return t.looking_at(Vector3(1.3, 1.4, 2.2), Vector3.UP)
+			t.origin = Vector3(1.38, 1.45, 0.15)
+			return t.looking_at(Vector3(1.38, 1.4, 2.2), Vector3.UP)
 		"desk":
 			t.origin = Vector3(-0.6, 1.7, 0.5)
 			return t.looking_at(Vector3(-0.6, 0.78, -0.75), Vector3.UP)

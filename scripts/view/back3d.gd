@@ -4,7 +4,7 @@ extends Node3D
 ## room3d.gd 에서 나눔 (300줄 규칙). 시선 · 다가가기는 room3d.gd.
 
 const TERM_SIZE := Vector2(0.84, 0.49)   # 유리 (단말기 기준). 방에서 크기 = × TERM_K
-const TERM_K := 1.7                       # 12-01 사용자 "크기 좀 다 키워봐" 1.15 → "디바이스 사이즈를 키우라고 … 꽉 차게 확대 안 해도 잘 보이게" 1.7
+const TERM_K := 1.9                       # 12-01 사용자 "크기 좀 다 키워봐" 1.15 → "디바이스 사이즈를 키우라고 … 꽉 차게 확대 안 해도 잘 보이게" 1.7 → "얇고 넓은 tv화면처럼" 벽걸이 1.9
 const VEND_K := 1.25
 const CORK_K := 1.2
 
@@ -39,7 +39,7 @@ func _ready() -> void:
 	root.rotation_degrees = Vector3(0, 180, 0)
 	root.position = Vector3(0, 0, 0.45)
 	add_child(root)
-	var cork := B3.box(root, Vector3(1.15, 0.72, 0.03), Vector3(1.45, 1.4, -2.0), B3.mat(Color(0.6, 0.42, 0.25)))
+	var cork := B3.box(root, Vector3(1.15, 0.72, 0.03), Vector3(1.62, 1.4, -2.0), B3.mat(Color(0.6, 0.42, 0.25)))
 	cork.scale = Vector3.ONE * CORK_K
 	_week_title = B3.label(cork, T.s("back_board"), Vector3(0, 0.3, 0.02), 0.045, Color(0.15, 0.08, 0.04))
 	_week_hint = B3.label(cork, "", Vector3(0, -0.3, 0.02), 0.024, Color(0.2, 0.1, 0.05))
@@ -49,9 +49,10 @@ func _ready() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lb.width = 0.18 / lb.pixel_size
 		_notes.append([nt, lb])
-	var tbox := B3.box(root, Vector3(0.98, 0.62, 0.42), Vector3(0.0, 0.75 + 0.31 * TERM_K, -1.8), B3.mat(Color(0.75, 0.72, 0.62)))
+	# 얇고 넓은 벽걸이 화면 (12-01 사용자 "얇고 넓은 tv화면처럼")
+	var tbox := B3.box(root, Vector3(0.98, 0.62, 0.035), Vector3(0.0, 1.38, -1.96), B3.mat(Color(0.12, 0.12, 0.11), 0.4, 0.3))
 	tbox.scale = Vector3.ONE * TERM_K
-	B3.box(tbox, Vector3(0.9, 0.54, 0.01), Vector3(0, 0.01, 0.21), B3.mat(Color(0.1, 0.1, 0.08)))
+	B3.box(tbox, Vector3(0.9, 0.54, 0.01), Vector3(0, 0.01, 0.014), B3.mat(Color(0.03, 0.03, 0.03)))
 	var tvp := SubViewport.new()
 	# 12-01 사용자 "화면들이 너무 깨져보여" → 속 글 · 그림을 두 배 해상도로 그림 (좌표는 그대로)
 	tvp.size = Vector2i(TermScreen.W, TermScreen.H) * 2
@@ -70,10 +71,9 @@ func _ready() -> void:
 	tm.set_shader_parameter("screen_tex", tvp.get_texture())
 	tm.set_shader_parameter("curve", 0.02)
 	term_glass.material_override = tm
-	term_glass.position = Vector3(0, 0.01, 0.216)
+	term_glass.position = Vector3(0, 0.01, 0.021)
 	tbox.add_child(term_glass)
-	B3.box(root, Vector3(1.5, 0.75, 0.75), Vector3(0.0, 0.375, -1.8), B3.mat(Color(0.3, 0.2, 0.12)))
-	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.3, 0.9 * VEND_K, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
+	var vend := B3.box(root, Vector3(0.7, 1.8, 0.55), Vector3(-1.38, 0.9 * VEND_K, -1.75), B3.mat(Color(0.7, 0.12, 0.1), 0.5))
 	vend.scale = Vector3.ONE * VEND_K
 	B3.box(vend, Vector3(0.6, 1.05, 0.01), Vector3(0, 0.2, 0.278), B3.mat(Color(0.08, 0.06, 0.05)))
 	B3.label(vend, T.s("back_vend"), Vector3(0, 0.8, 0.28), 0.06, Color(1, 0.95, 0.8))
