@@ -34,6 +34,7 @@ var ball: Dictionary:        # 가장 최근 공 (예전 이름, 시험 · 화�
 var shown := {}              # 화면에 보이는 판 기물 (공이 지나가며 깨지는 것까지)
 var day_won := 0
 var last_x := 4.0            # 마지막 발사 자리
+var hits_n := 0               # 오늘 부딪힌 수 (기록용)
 var hit_log: Array = []      # 방금 부딪힌 것 (화면 연출이 꺼내 감) [{"sq", "coins", "broke", "pos"}]
 var note := ""               # 기계 전광판 한 줄 (맞춤 · 잭팟 …)
 
@@ -64,6 +65,7 @@ func begin(_fresh: bool = true) -> void:
 	balls.clear()
 	day_won = 0
 	hit_log.clear()
+	hits_n = 0
 	note = ""
 	# 레버: 공짜 2 + 어제 대국 버티기 (20 · 40수)
 	free_left = int(n("day", "free_levers", 2))
@@ -73,7 +75,7 @@ func begin(_fresh: bool = true) -> void:
 	# 주간 미션 성공마다 레버 +1 (다음 날 한 번)
 	free_left += int(rs.stacks.get("lever_bonus", 0)) + Charms.total(rs, "regular")
 	rs.stacks.erase("lever_bonus")
-	free_left = mini(free_left, int(n("day", "max_levers", 5)))
+	free_left = mini(free_left, mini(int(n("day", "free_max", 3)), int(n("day", "max_levers", 5))))
 	# 공: 3 + 어제 잡은 기계 기물 (폰 빼고) 트로피
 	balls_total = int(n("day", "balls", 3)) + mini(g.trophies, int(n("day", "trophy_max", 5))) + Charms.total(rs, "ball_plus") + Charms.total(rs, "cursed_dice")
 	balls_left = balls_total
@@ -354,6 +356,7 @@ func _pay(h: Dictionary) -> void:
 		shown.erase(sq)
 		g.fx.emit("sfx", {"k": "capture"})
 	hit_log.append(h)
+	hits_n += 1
 
 func _end_ball(b: Dictionary) -> void:
 	var res: Dictionary = b["res"]
@@ -399,7 +402,7 @@ func press(id: String) -> void:
 		"drop": drop(last_x)
 		"continue":
 			finish()
-			PlayLog.add(g, "morning", {"won": day_won, "pulls": pulls, "paid": paid, "balls": balls_total, "balls_left": balls_left, "hits": hit_log.size(), "pieces": pb.pieces.size(), "obst": _obst_n()})
+			PlayLog.add(g, "morning", {"won": day_won, "pulls": pulls, "paid": paid, "balls": balls_total, "balls_left": balls_left, "hits": hits_n, "free": pulls - paid, "pieces": pb.pieces.size(), "obst": _obst_n()})
 			g.shop.open()
 		_:
 			if id.begins_with("tray:"):

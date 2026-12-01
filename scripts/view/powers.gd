@@ -57,8 +57,12 @@ func _pop(sq_i: int, text: String, delay: float) -> void:
 func my_moves(i: int) -> Array[String]:
 	# 킹은 잡는 게 아니라 메이트로 이김 (대포가 처음부터 킹을 노릴 수 있음)
 	var ms: Array[String] = []
+	# 첫 수에는 잡기 없음 (12-01 기록: 폰에서 키운 대포가 첫 수에 d2 → d8 로 퀸을 잡음, 💡 data/pinball.cfg [game])
+	var no_cap := game.moves_used == 0 and Pinball.num("game", "first_no_capture", 1.0) > 0.0
 	for m in game.board.legal_from(i):
 		var c := game.board.captured_by(m)
+		if no_cap and c != "":
+			continue
 		if c != "k" and (game.bonus.is_empty() or not game.bonus["caps"] or c != ""):
 			ms.append(m)
 	return ms

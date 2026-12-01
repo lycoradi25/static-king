@@ -17,6 +17,18 @@ func _init() -> void:
 	# 첫 판: 지면 → 도박 (CH 1) → 상점 (CH 2)
 	g.start_stage()
 	g.go_state(Game.St.PLAY)
+	# 첫 수에는 잡기 없음 (폰 대포 d2 → d8 퀸)
+	g.board.sq[11] = "PCANNON"
+	g.selected = -1
+	var pc_ms := g.powers.my_moves(11)
+	if Pinball.num("game", "first_no_capture", 0.0) > 0.0:
+		check("첫 수: 대포가 d8 퀸을 못 잡음", not "d2d8" in pc_ms and not pc_ms.is_empty(), str(pc_ms))
+	else:
+		check("첫 수: 대포가 d8 퀸을 잡을 수 있음 (사용자 \"이건 허용하자\")", "d2d8" in pc_ms, str(pc_ms))
+	g.moves_used = 1
+	check("둘째 수부터는 잡음", "d2d8" in g.powers.my_moves(11))
+	g.moves_used = 0
+	g.board.sq[11] = "P"
 	g.click_square(12)
 	check("튜토리얼: 기물 누르면 다음 단계", g.tut.step == "move", g.tut.step)
 	g.run.coins = 6
