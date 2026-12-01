@@ -21,7 +21,10 @@ func _init() -> void:
 	g.board.sq[11] = "PCANNON"
 	g.selected = -1
 	var pc_ms := g.powers.my_moves(11)
-	check("첫 수: 대포가 d8 퀸을 못 잡음", not "d2d8" in pc_ms and not pc_ms.is_empty(), str(pc_ms))
+	if Pinball.num("game", "first_no_capture", 0.0) > 0.0:
+		check("첫 수: 대포가 d8 퀸을 못 잡음", not "d2d8" in pc_ms and not pc_ms.is_empty(), str(pc_ms))
+	else:
+		check("첫 수: 대포가 d8 퀸을 잡을 수 있음 (사용자 \"이건 허용하자\")", "d2d8" in pc_ms, str(pc_ms))
 	g.moves_used = 1
 	check("둘째 수부터는 잡음", "d2d8" in g.powers.my_moves(11))
 	g.moves_used = 0
