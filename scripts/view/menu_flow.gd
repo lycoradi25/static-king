@@ -40,7 +40,7 @@ func resume() -> void:
 		g.start_stage()
 
 func press(id: String) -> void:
-	if id == "noop":
+	if id == "noop" or g.result_hold():
 		return
 	g.fx.emit("sfx", {"k": "click"})
 	if id == "lang":

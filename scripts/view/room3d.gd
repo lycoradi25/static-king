@@ -37,6 +37,7 @@ var _targets: Array = []             # 누르면 다가가는 것 [AABB, 시선 
 var back: BackWall3D                 # 뒤 벽 (게시판 · 단말기 · 자판기)
 var post: ShaderMaterial             # 화면 효과 (psx_post.gdshader, 12-01 CloverPit 느낌)
 var post_on := true
+var _mfocus := ""
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
@@ -127,6 +128,10 @@ func setup(vp: SubViewport) -> void:
 	tv_mat.set_shader_parameter("screen_tex", vp.get_texture())
 
 func _process(dt: float) -> void:
+	if view == "machine" and machine.focus != _mfocus:
+		_mfocus = machine.focus
+		_from = cam.transform
+		_blend = 0.0
 	_blend = minf(1.0, _blend + dt * 3.2)
 	var goal := view_xf(view)
 	var x := _from.interpolate_with(goal, ease(_blend, -2.2)) if _blend < 1.0 else goal
@@ -154,14 +159,14 @@ func _process(dt: float) -> void:
 
 ## 화면 효과 세기: 둘러볼 때 = 큰 점 · 글을 읽는 시선 (TV · 단말기 · 기계) = 작은 점 (글이 뭉개지지 않게)
 func _update_post() -> void:
-	var px := 3.0
-	var lv := 18.0
-	if view in ["tv", "term"]:
+	var px := 2.0
+	var lv := 32.0
+	# 12-01 사용자 "조금만 멀어져도 화면들이 너무 깨져보여" → 둘러볼 때 2, 다가가면 1 (점 무늬도 옅게)
+	px = 2.0
+	lv = 32.0
+	if locked() or view == "desk":
 		px = 1.0
-		lv = 40.0
-	elif view in ["machine", "board", "vend", "desk"]:
-		px = 2.0
-		lv = 28.0
+		lv = 64.0
 	post.set_shader_parameter("pixel", px if post_on else 1.0)
 	post.set_shader_parameter("levels", lv if post_on else 255.0)
 	post.set_shader_parameter("dither", 1.0 if post_on else 0.0)

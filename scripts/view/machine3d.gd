@@ -24,7 +24,8 @@ var _lever_t := 9.0
 var _info: Label3D
 var _hint: Label3D
 var _marquee: Label3D
-var _drag := {}                  # {"tray": k} | {"sq": i}, "at": 화면 자리, "moved"
+var _drag := {}                  # {"sq": i}, "at": 화면 자리, "moved" (판 위 기물 옮기기)
+var focus := "reel"
 
 func _ready() -> void:
 	position = POS
@@ -45,9 +46,9 @@ func _ready() -> void:
 	# 동전 받이
 	B3.box(self, Vector3(0.3, 0.08, 0.06), Vector3(0, 0.18, 0.32), dark)
 	# 레버 (오른쪽)
-	B3.box(self, Vector3(0.05, 0.12, 0.12), Vector3(0.475, 0.62, 0.12), chrome)
+	B3.box(self, Vector3(0.05, 0.12, 0.12), Vector3(0.475, 0.62, 0.26), chrome)
 	_lever = Node3D.new()
-	_lever.position = Vector3(0.51, 0.62, 0.12)
+	_lever.position = Vector3(0.51, 0.62, 0.26)
 	add_child(_lever)
 	B3.cyl(_lever, 0.012, 0.32, Vector3(0, 0.16, 0), chrome)
 	B3.ball(_lever, 0.04, Vector3(0, 0.34, 0), B3.mat(Color(0.9, 0.12, 0.1), 0.3, 0.1))
@@ -59,7 +60,10 @@ func _ready() -> void:
 	B3.box(board_root, Vector3(0.94, 1.2, 0.12), Vector3(0, 0, -0.07), red)
 	B3.box(board_root, Vector3(0.84, 1.13, 0.02), Vector3(0, 0, 0.0), B3.mat(Color(0.05, 0.05, 0.05), 0.4))
 	var vp := SubViewport.new()
-	vp.size = Vector2i(PinScreen.W, PinScreen.H)
+	# 12-01 사용자 "화면들이 너무 깨져보여" → 속 글 · 그림을 두 배 해상도로 그림 (좌표는 그대로)
+	vp.size = Vector2i(PinScreen.W, PinScreen.H) * 2
+	vp.size_2d_override = Vector2i(PinScreen.W, PinScreen.H)
+	vp.size_2d_override_stretch = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	pin = PinScreen.new()
@@ -92,12 +96,29 @@ func aabb() -> AABB:
 	return xf * AABB(Vector3(-0.5, 0.0, -0.35), Vector3(1.1, 2.3, 0.75))
 
 ## 기계 시선: 화면과 릴이 한눈에 (기계가 돌아간 만큼 같이 돎)
+## 12-01 사용자 "아래 래버 돌릴 때는 화면이 아래로 클로즈업되고, 래버 다 돌리면 핀볼이 확대되는 식으로"
+## focus = "reel" (릴 · 레버 가까이) | "board" (핀볼 화면이 시야를 채움)
 func view_xf() -> Transform3D:
 	var gx := global_transform
-	var c := gx * Vector3(0, 1.12, 0.3)
 	var t := Transform3D()
-	t.origin = gx * Vector3(0, 1.2, 1.95)
-	return t.looking_at(c, Vector3.UP)
+	if focus == "reel":
+		t.origin = gx * Vector3(0.22, 0.98, 1.35)
+		return t.looking_at(gx * Vector3(0.14, 0.7, 0.3), Vector3.UP)
+	var c := board_root.global_transform * Vector3(0, -0.02, 0)
+	var n := board_root.global_transform.basis.z.normalized()
+	var h := SCR.y * SC * 0.5 + 0.05
+	t.origin = c + n * (h / tan(deg_to_rad(Room3D.FOV * 0.5)))
+	return t.looking_at(c, board_root.global_transform.basis.y.normalized())
+
+## 지금 어디를 볼지 (레버를 당기는 동안 = 릴, 공짜 레버를 다 쓰면 = 핀볼 화면)
+func _pick_focus(pf: PinballFlow) -> String:
+	if pf.pb == null:
+		return "reel"
+	if pf.reel_t < PinballFlow.REEL_T + 0.7:
+		return "reel"
+	if not pf.started and pf.free_left > 0:
+		return "reel"
+	return "board"
 
 # ---------- 매 프레임 ----------
 func sync(dt: float) -> void:
@@ -113,9 +134,12 @@ func sync(dt: float) -> void:
 		pin.queue_redraw()
 		return
 	pin.tick(dt, pf)
+	focus = _pick_focus(pf)
 	_info.text = T.s("m_info") % [pf.pulls, pf.max_levers(), pf.balls_left, pf.balls_total, pf.day_won]
 	if pf.done():
 		_hint.text = T.s("m_hint_done")
+	elif not pf.started and pf.free_left > 0 and pf.pulls > 0:
+		_hint.text = T.s("m_hint_more") % pf.free_left
 	elif not pf.tray.is_empty():
 		_hint.text = T.s("m_hint_place")
 	elif pf.can_pull() and pf.pulls == 0:
@@ -189,7 +213,7 @@ func _local_ray(cam: Camera3D, p: Vector2) -> Array:
 
 func _on_lever(cam: Camera3D, p: Vector2) -> bool:
 	var r := _local_ray(cam, p)
-	var box := AABB(Vector3(0.43, 0.5, 0.0), Vector3(0.18, 0.5, 0.25))
+	var box := AABB(Vector3(0.43, 0.5, 0.12), Vector3(0.2, 0.55, 0.3))
 	var reels := AABB(Vector3(-0.33, 0.56, 0.28), Vector3(0.66, 0.2, 0.06))
 	return box.intersects_ray(r[0], r[1]) != null or reels.intersects_ray(r[0], r[1]) != null
 
@@ -227,14 +251,13 @@ func press(cam: Camera3D, p: Vector2) -> void:
 	if PinScreen.on_rail(px):
 		pf.drop(PinScreen.board_of(px).x)
 		return
-	var k := pin.tray_at(px)
-	if k >= 0:
-		if pf.sel_tray != k:
-			pf.click_tray(k)
-		_drag = {"tray": k, "at": p, "moved": false}
+	if pin.lever_btn().has_point(px) and pf.can_pull():
+		if pf.pull():
+			_lever_t = 0.0
 		return
-	if PinScreen.on_shelf(px):
-		pf.click_tray(-1)
+	# 손 기물이 있으면 어디를 눌러도 정해 둔 칸에 하나씩 (12-01 사용자 "클릭하면 순서대로 배치")
+	if not pf.tray.is_empty() and px.x >= 0 and px.x <= PinScreen.W and px.y >= 0 and px.y <= PinScreen.H:
+		pf.place_next()
 		return
 	var i := Pinball.sq_at(PinScreen.board_of(px))
 	if i < 0:

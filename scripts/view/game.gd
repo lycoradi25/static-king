@@ -301,6 +301,11 @@ func _after_move(mine: bool) -> void:
 	else:
 		go_state(St.PLAY)
 
+## 판이 끝나도 잠깐 판을 그대로 보여 줌 (12-01 사용자 "체크메이트 당할 때 순식간에 화면 전환돼서 상대가 어떤 수 뒀는지가 안보여")
+var end_hold := 2.4
+func result_hold() -> bool:
+	return state == St.RESULT and state_t < end_hold and result_reason in ["mated", "stalemate", "repetition", "dead_draw", "no_army"]
+
 func _finish(white_won: bool, reason: String) -> void:
 	result_win = white_won
 	result_reason = reason

@@ -53,7 +53,10 @@ func _ready() -> void:
 	tbox.scale = Vector3.ONE * TERM_K
 	B3.box(tbox, Vector3(0.9, 0.54, 0.01), Vector3(0, 0.01, 0.21), B3.mat(Color(0.1, 0.1, 0.08)))
 	var tvp := SubViewport.new()
-	tvp.size = Vector2i(TermScreen.W, TermScreen.H)
+	# 12-01 사용자 "화면들이 너무 깨져보여" → 속 글 · 그림을 두 배 해상도로 그림 (좌표는 그대로)
+	tvp.size = Vector2i(TermScreen.W, TermScreen.H) * 2
+	tvp.size_2d_override = Vector2i(TermScreen.W, TermScreen.H)
+	tvp.size_2d_override_stretch = true
 	tvp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(tvp)
 	term = TermScreen.new()

@@ -64,6 +64,14 @@ func _init() -> void:
 				var s: Dictionary = res[k]
 				if s["id"] == Slot.QUEEN or s["id"] == Slot.STAR:
 					continue
+				if a.has("auto"):
+					# 자동 자리 (pinball_flow.gd AUTO 순서)
+					for nm in PinballFlow.AUTO:
+						var ai := Board.name_to_sq(nm)
+						if pb.can_place(ai) and not pb.pieces.has(ai):
+							pb.place(ai, str(s["code"]), k in j["gold"])
+							break
+					continue
 				var best := -1.0
 				var bi := -1
 				var fs := pb.free_squares()

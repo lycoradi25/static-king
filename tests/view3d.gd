@@ -46,55 +46,56 @@ func _init() -> void:
 	var cam := room.cam
 	var m := room.machine
 	check("아침 = 기계 시선", room.view == "machine")
-	# 레버
-	var knob := cam.unproject_position(m.to_global(Vector3(0.51, 0.96, 0.12)))
+	# 레버 (처음 = 릴 가까이)
+	await process_frame
+	room._blend = 1.0
+	await process_frame
+	check("레버 당기기 전 = 릴 가까이", m.focus == "reel", m.focus)
+	var knob := cam.unproject_position(m.to_global(Vector3(0.51, 0.96, 0.26)))
 	_mouse(knob, true)
 	_mouse(knob, false)
 	check("레버 누르기 = 당김", g.gamble.pulls == 1, str(g.gamble.pulls))
 	g.gamble.reel_t = 9.0
+	g.gamble.free_left = 0
 	g.gamble.tray.clear()
 	g.gamble.tray.append({"code": "n", "gold": false})
 	g.gamble.tray.append({"code": "b", "gold": true})
 	await process_frame
-	# 끌어 놓기: 손 0 → d5
-	var d5 := Board.name_to_sq("d5")
-	var a := m.view_of_tray(cam, 0)
-	var z := m.view_of_board(cam, Pinball.center(d5))
-	_move(a)
-	_mouse(a, true)
-	_move(a.lerp(z, 0.5))
+	room._blend = 1.0
 	await process_frame
-	_move(z)
+	check("공짜 레버를 다 쓰면 = 핀볼 화면으로", m.focus == "board", m.focus)
+	room._blend = 1.0
 	await process_frame
-	_mouse(z, false)
-	check("손 기물 끌어 놓기 → d5", g.gamble.pb.pieces.has(d5) and g.gamble.pb.pieces[d5]["code"] == "n" and g.gamble.tray.size() == 1, str(g.gamble.pb.pieces.keys()))
-	# 두 번 누르기: 손 0 → f6
-	var f6 := Board.name_to_sq("f6")
-	await process_frame
-	var a2 := m.view_of_tray(cam, 0)
-	_mouse(a2, true)
-	_mouse(a2, false)
-	check("손 기물 누르면 고름", g.gamble.sel_tray == 0, str(g.gamble.sel_tray))
-	var z2 := m.view_of_board(cam, Pinball.center(f6))
-	_move(z2)
-	_mouse(z2, true)
-	_mouse(z2, false)
-	check("칸 누르기 = 놓기 (황금 비숍 → f6)", g.gamble.pb.pieces.has(f6) and bool(g.gamble.pb.pieces[f6]["gold"]) and g.gamble.tray.is_empty())
-	# 판 위 기물 끌어 옮기기: d5 → c4
+	# 자동 자리: 어디를 눌러도 1번 자리부터 (12-01 사용자 "클릭하면 순서대로 배치")
+	var d6 := Board.name_to_sq("d6")
+	var e5 := Board.name_to_sq("e5")
+	var any := m.view_of_board(cam, Vector2(6.5, 6.5))
+	_move(any)
+	_mouse(any, true)
+	_mouse(any, false)
+	check("누르기 = 1번 자리 (d6) 에 나이트", g.gamble.pb.pieces.has(d6) and g.gamble.pb.pieces[d6]["code"] == "n" and g.gamble.tray.size() == 1, str(g.gamble.pb.pieces.keys()))
+	_mouse(any, true)
+	_mouse(any, false)
+	check("또 누르기 = 2번 자리 (e5) 에 황금 비숍", g.gamble.pb.pieces.has(e5) and bool(g.gamble.pb.pieces[e5]["gold"]) and g.gamble.tray.is_empty())
+	# 판 위 기물 끌어 옮기기: d6 → c4
 	var c4 := Board.name_to_sq("c4")
+	var z := m.view_of_board(cam, Pinball.center(d6))
+	var z3 := m.view_of_board(cam, Pinball.center(c4))
 	_move(z)
 	_mouse(z, true)
-	var z3 := m.view_of_board(cam, Pinball.center(c4))
 	_move(z.lerp(z3, 0.5))
 	_move(z3)
 	_mouse(z3, false)
-	check("판 위 기물 끌어 옮기기 d5 → c4", g.gamble.pb.pieces.has(c4) and not g.gamble.pb.pieces.has(d5))
+	check("판 위 기물 끌어 옮기기 d6 → c4", g.gamble.pb.pieces.has(c4) and not g.gamble.pb.pieces.has(d6))
 	# 발사 줄
 	var rail := m.view_of_board(cam, Vector2(2.5, -0.5))
 	_move(rail)
 	_mouse(rail, true)
 	_mouse(rail, false)
 	check("발사 줄 누르기 = 공", g.gamble.spinning() and absf(float(g.gamble.ball["x"]) - 2.5) < 0.3, str(g.gamble.ball.get("x", -1)))
+	var nb0: int = g.gamble.balls.size()
+	g.gamble.key_next()
+	check("공이 떨어지는 중 스페이스 = 공 하나 더 (빨리감기 아님)", g.gamble.balls.size() == nb0 + 1, str(g.gamble.balls.size()))
 	# TV 시선: 화면 가운데 = TV 속 (320, 240)
 	room.view = "tv"
 	room._blend = 1.0

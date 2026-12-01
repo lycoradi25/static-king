@@ -74,15 +74,7 @@ static func board(s: TvScreen) -> void:
 		var hv := s.board_sq(s.hover)
 		if hv >= 0 and pf.pb.can_place(hv):
 			s.draw_rect(s.sq_rect(hv).grow(-2), Color(TvScreen.C_TUT, 0.8), false, 2.0)
-	if pf.spinning():
-		var p := ball_pos(pf)
+	for b in pf.balls:
+		var p := PinScreen._pos_at(b, float(b["t"]))
 		var px := Vector2(TvScreen.BX + p.x * TvScreen.SQ, TvScreen.BY + p.y * TvScreen.SQ)
 		s.draw_circle(px, 7.0, Color(1.0, 0.95, 0.8))
-
-## 지금 공 자리 (판 좌표)
-static func ball_pos(pf: PinballFlow) -> Vector2:
-	var path: PackedVector2Array = pf.ball["res"]["path"]
-	var f := float(pf.ball["t"]) * 60.0
-	var k := clampi(int(f), 0, path.size() - 1)
-	var k2 := mini(k + 1, path.size() - 1)
-	return path[k].lerp(path[k2], f - int(f))

@@ -23,7 +23,10 @@ var sel_sq := -1             # 옮기려고 고른 판 위 기물
 var balls_left := 3
 var balls_total := 3
 var started := false         # 첫 공을 떨어뜨림 → 레버 · 놓기 끝
-var ball := {}               # 떨어지는 공: {"res", "t", "paid": 돈 준 부딪힘 수, "x"}
+var balls: Array = []        # 떨어지는 공들: {"res", "t", "paid": 돈 준 부딪힘 수, "x"} (12-01 사용자 "그냥 공 추가하는 식이 타격감 측면에서 좋을 것 같아" → 여러 개 함께)
+var ball: Dictionary:        # 가장 최근 공 (예전 이름, 시험 · 화면 찍기)
+	get:
+		return balls.back() if not balls.is_empty() else {}
 var shown := {}              # 화면에 보이는 판 기물 (공이 지나가며 깨지는 것까지)
 var day_won := 0
 var last_x := 4.0            # 마지막 발사 자리
@@ -54,7 +57,7 @@ func begin(_fresh: bool = true) -> void:
 	sel_tray = -1
 	sel_sq = -1
 	started = false
-	ball = {}
+	balls.clear()
 	day_won = 0
 	hit_log.clear()
 	note = ""
@@ -186,6 +189,34 @@ func pull() -> bool:
 	g.fx.emit("lever", {})
 	return true
 
+## 손 기물이 저절로 갈 자리 (12-01 사용자 "자동으로 지정되고 클릭하면 순서대로 배치되게"): 가운데부터 엇갈린 핀볼 모양
+const AUTO := ["d6", "e5", "c5", "f6", "d4", "f4", "b6", "c7", "e7", "g5", "b4", "e3", "c3", "g7", "a5", "h5", "d2", "f2", "b2", "g3", "a3", "h3"]
+
+## 손 기물 순서대로 갈 칸 (놓을 수 없는 칸 · 이미 있는 칸은 건너뜀)
+func plan() -> Array[int]:
+	var out: Array[int] = []
+	for nm in AUTO:
+		if out.size() >= tray.size():
+			break
+		var i := Board.name_to_sq(nm)
+		if pb.can_place(i) and not pb.pieces.has(i):
+			out.append(i)
+	for i in pb.free_squares():
+		if out.size() >= tray.size():
+			break
+		if not i in out and i >= 8:
+			out.append(i)
+	return out
+
+## 손 기물 하나를 정해 둔 칸에 (누를 때마다 하나씩)
+func place_next() -> bool:
+	if started or tray.is_empty() or reel_t < REEL_T:
+		return false
+	var p := plan()
+	if p.is_empty():
+		return false
+	return place_from_tray(0, p[0])
+
 ## 판 칸을 누름 (TV 판 · 기계 판 둘 다)
 func click(i: int) -> void:
 	if i < 0 or started:
@@ -242,10 +273,10 @@ func place_from_tray(k: int, i: int) -> bool:
 	return true
 
 func spinning() -> bool:
-	return not ball.is_empty()
+	return not balls.is_empty()
 
 func can_drop() -> bool:
-	return balls_left > 0 and ball.is_empty() and reel_t >= REEL_T
+	return balls_left > 0 and reel_t >= REEL_T
 
 ## x = 판 위 발사 자리 (0 ~ 8)
 func drop(x: float) -> bool:
@@ -257,27 +288,27 @@ func drop(x: float) -> bool:
 	tray.clear()
 	last_x = x
 	balls_left -= 1
-	shown = pb.pieces.duplicate(true)
-	ball = {"res": pb.drop(x), "t": 0.0, "paid": 0, "x": x}
+	if balls.is_empty():
+		shown = pb.pieces.duplicate(true)
+	balls.append({"res": pb.drop(x), "t": 0.0, "paid": 0, "x": x})
 	g.fx.emit("sfx", {"k": "click"})
 	return true
 
 func tick(dt: float) -> void:
 	reel_t += dt
-	if ball.is_empty():
-		return
-	ball["t"] = float(ball["t"]) + dt
-	var res: Dictionary = ball["res"]
-	var hs: Array = res["hits"]
-	while int(ball["paid"]) < hs.size() and float(hs[int(ball["paid"])]["t"]) <= float(ball["t"]):
-		_pay(hs[int(ball["paid"])])
-		ball["paid"] = int(ball["paid"]) + 1
-	if float(ball["t"]) >= float(res["time"]) + 0.3:
-		_end_ball()
+	for b in balls.duplicate():
+		b["t"] = float(b["t"]) + dt
+		var res: Dictionary = b["res"]
+		var hs: Array = res["hits"]
+		while int(b["paid"]) < hs.size() and float(hs[int(b["paid"])]["t"]) <= float(b["t"]):
+			_pay(hs[int(b["paid"])])
+			b["paid"] = int(b["paid"]) + 1
+		if float(b["t"]) >= float(res["time"]) + 0.3:
+			_end_ball(b)
 
-## 연출 넘기기 (스페이스 · 시험)
+## 연출 넘기기 (시험 · 상점으로 넘어갈 때)
 func finish() -> void:
-	if ball.is_empty():
+	if balls.is_empty():
 		return
 	tick(999.0)
 
@@ -287,15 +318,19 @@ func _pay(h: Dictionary) -> void:
 		g.run.add(c)
 		day_won += c
 		g.fx.emit("sfx", {"k": "coin"})
+	var sq := int(h["sq"])
+	if shown.has(sq):
+		shown[sq]["hp"] = maxi(0, int(shown[sq]["hp"]) - 1)
 	if bool(h["broke"]):
-		shown.erase(int(h["sq"]))
+		shown.erase(sq)
 		g.fx.emit("sfx", {"k": "capture"})
 	hit_log.append(h)
 
-func _end_ball() -> void:
-	var res: Dictionary = ball["res"]
-	ball = {}
-	shown = pb.pieces.duplicate(true)
+func _end_ball(b: Dictionary) -> void:
+	var res: Dictionary = b["res"]
+	balls.erase(b)
+	if balls.is_empty():
+		shown = pb.pieces.duplicate(true)
 	if float(res["promo_t"]) >= 0.0:
 		g.mission.on_pin("promo")
 	g.mission.on_pin("pin_day", day_won)
@@ -306,17 +341,17 @@ func _end_ball() -> void:
 		g.menu.save_run("gamble")
 
 func done() -> bool:
-	return balls_left <= 0 and ball.is_empty()
+	return balls_left <= 0 and balls.is_empty()
 
 func can_roll() -> bool:
 	return false
 
-## 스페이스: 레버 → 공 → 상점
+## 스페이스: 레버 → 손 기물 놓기 (하나씩) → 공 (떨어지는 중에 또 누르면 공 하나 더) → 상점
 func key_next() -> void:
-	if spinning():
-		finish()
-	elif not started and tray.is_empty() and can_pull() and pb.pieces.size() - _obst_n() < 3 * pulls + 1 and pulls == 0:
+	if not started and tray.is_empty() and can_pull() and pulls == 0:
 		pull()
+	elif not started and not tray.is_empty() and reel_t >= REEL_T:
+		place_next()
 	elif can_drop():
 		drop(last_x)
 	elif done():

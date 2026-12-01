@@ -23,7 +23,10 @@ func _ready() -> void:
 	room = Room3D.new()
 	add_child(room)
 	vp = SubViewport.new()
-	vp.size = Vector2i(TvScreen.W, TvScreen.H)
+	# 12-01 사용자 "화면들이 너무 깨져보여" → 속 글 · 그림을 두 배 해상도로 그림 (좌표는 그대로)
+	vp.size = Vector2i(TvScreen.W, TvScreen.H) * 2
+	vp.size_2d_override = Vector2i(TvScreen.W, TvScreen.H)
+	vp.size_2d_override_stretch = true
 	vp.transparent_bg = false
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST

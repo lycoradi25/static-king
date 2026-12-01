@@ -146,6 +146,7 @@ func _init() -> void:
 	g2.press("continue")
 	check("이어 하기: 다시 도전하면 '판' 으로 저장", Save.get_run().get("where", "") == "play")
 	g2.result_win = true
+	g2.end_hold = 0.0
 	g2.go_state(Game.St.RESULT)
 	g2.press("next")
 	check("이어 하기: 이기면 지움", Save.get_run().is_empty() and not g2.menu.can_resume())
@@ -154,6 +155,7 @@ func _init() -> void:
 	root.add_child(t)
 	await process_frame
 	t.tut.step = ""
+	t.end_hold = 0.0
 	t.menu.autosave = false
 	t.run.games = 5
 	t.run.coins = 10

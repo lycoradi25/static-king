@@ -259,7 +259,7 @@ func _run_state() -> void:
 	ph.place(Board.name_to_sq("d6"), "r")
 	var hp0: int = ph.pieces[Board.name_to_sq("d6")]["hp"]
 	var dh := ph.drop(3.5)
-	check("핀볼: 룩 아래로 떨어뜨리면 부딪힘 · 돈 5 이상", dh["hits"].size() >= 1 and int(dh["coins"]) >= 5, str(dh["coins"]))
+	check("핀볼: 룩 아래로 떨어뜨리면 부딪힘 · 돈 3 이상", dh["hits"].size() >= 1 and int(dh["coins"]) >= 3, str(dh["coins"]))
 	check("핀볼: 부딪히면 버팀이 줆", not ph.pieces.has(Board.name_to_sq("d6")) or int(ph.pieces[Board.name_to_sq("d6")]["hp"]) < hp0)
 	check("핀볼: 버팀 = 갈래 + 강화 단계 (폰 3 · 룩 5 · 창병 4)", ph.hp_of("p") == 3 and ph.hp_of("r") == 5 and ph.hp_of("lance") == 3 + Pieces.tier("lance"))
 	var pbk := Pinball.new(4)

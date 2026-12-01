@@ -23,7 +23,8 @@ static func play(s: TvScreen) -> void:
 	y += 22
 	s.txt(Vector2(X, y), "%s %d" % [T.s("moves_left"), g.moves_used], 11, TvScreen.C_DIM)
 	y += 16
-	# 주간 미션 (14차)
+	# 내일 아침 (12-01 사용자 "체스 게임에서 레버 횟수나 공 횟수가 오르거나 하는거야? … 잘 보이게") · 주간 미션
+	y = morning_box(s, y)
 	y = bet_box(s, y)
 	var room := (CheatView.BAR_Y - 32.0 if g.cheat.open() else 360.0) - y
 	if g.inspect >= 0 and g.board.sq[g.inspect] != "":
@@ -41,21 +42,45 @@ static func play(s: TvScreen) -> void:
 	if g.engine_note != "":
 		s.txt(Vector2(X, 368), g.engine_note, 11, TvScreen.C_RED, HORIZONTAL_ALIGNMENT_LEFT, 180)
 
+## 내일 아침 칸: 버틴 수 → 레버 +1 (20 · 40수) · 잡은 기계 기물 (폰 빼고) → 공 +1. 돌려줌 = 아래 y
+static func morning_box(s: TvScreen, y: float) -> float:
+	var g := s.game
+	s.txt(Vector2(X, y + 12), T.s("morning_title"), 12, TvScreen.C_ACCENT)
+	y += 16
+	var mv := g.moves_used
+	var cut := Charms.total(g.run, "survivor")
+	var got := 0
+	var next := -1
+	for m in Pinball.num_s("day", "survive", "20,40").split(","):
+		var need := int(m) - cut
+		if mv >= need:
+			got += 1
+		elif next < 0:
+			next = need
+	var line := T.s("morning_lever") % got
+	if next > 0:
+		line += "  " + T.s("morning_next") % (next - mv)
+	s.txt(Vector2(X, y + 11), line, 11, TvScreen.C_TEXT if got == 0 else Color(0.5, 1.0, 0.5))
+	y += 14
+	var tm := int(Pinball.num("day", "trophy_max", 5))
+	s.txt(Vector2(X, y + 11), T.s("morning_ball") % [mini(g.trophies, tm), tm], 11, TvScreen.C_TEXT if g.trophies == 0 else Color(0.5, 1.0, 0.5))
+	return y + 20
+
 ## 주간 미션 칸 (14차): 5줄 (빨강 = 필수) · 지금까지 / 필요. 돌려줌 = 아래 y
 static func bet_box(s: TvScreen, y: float) -> float:
 	var g := s.game
 	var l := g.mission.list()
 	if l.is_empty():
 		return y
-	s.txt(Vector2(X, y + 11), T.s("wk_title") % Tribute.week_of(g.run.games), 11, CheatView.C_CHEAT)
-	y += 15
+	s.txt(Vector2(X, y + 12), T.s("wk_title") % Tribute.week_of(g.run.games) + "  " + T.s("wk_reward"), 12, CheatView.C_CHEAT)
+	y += 16
 	for m in l:
 		var ok := bool(m["ok"])
 		var col := Color(0.5, 1.0, 0.5) if ok else (TvScreen.C_RED if bool(m["red"]) else TvScreen.C_TEXT)
 		var right := "✓" if ok else "%d/%d" % [int(m["n"]), int(m["need"])]
-		s.txt(Vector2(X, y + 10), ("! " if bool(m["red"]) else "· ") + Weekly.text(m, T.lang), 9, col, HORIZONTAL_ALIGNMENT_LEFT, WD - 34)
-		s.txt(Vector2(X, y + 10), right, 9, col, HORIZONTAL_ALIGNMENT_RIGHT, WD)
-		y += 12
+		s.txt(Vector2(X, y + 11), ("! " if bool(m["red"]) else "· ") + Weekly.text(m, T.lang), 11, col, HORIZONTAL_ALIGNMENT_LEFT, WD - 38)
+		s.txt(Vector2(X, y + 11), right, 11, col, HORIZONTAL_ALIGNMENT_RIGHT, WD)
+		y += 14
 	return y + 6
 
 ## 기물 하나 설명: 이름 · 걸음 · 능력 · 남은 횟수 · 걸음 그림. 돌려줌 = 쓴 높이

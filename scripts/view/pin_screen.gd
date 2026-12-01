@@ -37,7 +37,7 @@ static func board_of(px: Vector2) -> Vector2:
 	return Vector2((px.x - BX) / SQ, (px.y - BY) / SQ)
 
 static func tray_px(k: int) -> Vector2:
-	return Vector2(BX + 2 + (k % 10) * TRAY_DX + TRAY_DX * 0.5, TRAY_Y + (k / 10) * TRAY_DY + 20)
+	return Vector2(BX + 2 + (k % 10) * TRAY_DX + TRAY_DX * 0.5, TRAY_Y + 44 + (k / 10) * 40)
 
 func tray_at(px: Vector2) -> int:
 	for k in game.gamble.tray.size():
@@ -47,6 +47,10 @@ func tray_at(px: Vector2) -> int:
 
 static func on_shelf(px: Vector2) -> bool:
 	return px.y > TRAY_Y - 6 and px.y < H and px.x > 0 and px.x < W
+
+## "레버 더" 단추 (공짜 레버를 다 쓴 뒤 돈 내고 더 당기기) — 발사 줄 오른쪽 위
+static func lever_btn() -> Rect2:
+	return Rect2(W - 150, 4, 132, 22)
 
 static func on_rail(px: Vector2) -> bool:
 	var b := board_of(px)
@@ -117,6 +121,21 @@ func _draw() -> void:
 		var c := px_of(Pinball.center(i))
 		draw_circle(c, SQ * 0.3, Color(0.01, 0.01, 0.01))
 		draw_arc(c, SQ * 0.33, 0, TAU, 24, TvScreen.C_RED, 2.0)
+	# 손 기물이 저절로 갈 자리 (순서 번호, 첫 자리는 밝게)
+	if not pf.started and not pf.tray.is_empty():
+		var pl := pf.plan()
+		for j in pl.size():
+			var cc := px_of(Pinball.center(pl[j]))
+			var a := 0.9 if j == 0 else 0.35
+			draw_arc(cc, SQ * 0.36, 0, TAU, 24, Color(TvScreen.C_TUT, a), 2.0)
+			_t(cc + Vector2(-20, 6), str(j + 1), 16 if j == 0 else 12, Color(TvScreen.C_TUT, a), 40, HORIZONTAL_ALIGNMENT_CENTER)
+	# 레버 더 (돈)
+	if pf.can_pull() and pf.free_left <= 0:
+		var lb := lever_btn()
+		var hot := lb.has_point(hover)
+		draw_rect(lb, Color(TvScreen.C_ACCENT, 0.3 if hot else 0.12))
+		draw_rect(lb, TvScreen.C_ACCENT, false, 1.0)
+		_t(lb.position + Vector2(0, 16), T.s("pin_more_lever") % pf.lever_price(), 12, TvScreen.C_ACCENT, lb.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 	# 고른 칸 · 놓을 칸
 	if pf.sel_sq >= 0:
 		draw_rect(Rect2(px_of(Pinball.center(pf.sel_sq) - Vector2(0.5, 0.5)), Vector2(SQ, SQ)), Color(1.0, 0.9, 0.4, 0.4))
@@ -130,23 +149,24 @@ func _draw() -> void:
 		if i == hidden_sq:
 			continue
 		_token(px_of(Pinball.center(i)), pf.shown[i], float(_bump.get(i, 1.0)), i == pf.sel_sq)
-	# 공 · 꼬리
+	# 공 · 꼬리 (여러 개 함께)
 	if pf.spinning():
-		var bt := float(pf.ball["t"])
-		for k in 8:
-			var tt := bt - 0.035 * (k + 1)
-			if tt > 0.0:
-				draw_circle(px_of(_pos_at(pf, tt)), SQ * 0.15 * (1.0 - k * 0.1), Color(1.0, 0.8, 0.4, 0.5 - k * 0.055))
-		var bp := px_of(PinTv.ball_pos(pf))
-		draw_circle(bp, SQ * 0.19, Color(0.97, 0.97, 1.0))
-		draw_circle(bp + Vector2(-2.5, -2.5), SQ * 0.06, Color(1, 1, 1))
 		var got := 0
-		var hs: Array = pf.ball["res"]["hits"]
-		for j in mini(int(pf.ball["paid"]), hs.size()):
-			got += int(hs[j]["coins"])
+		for b in pf.balls:
+			var bt := float(b["t"])
+			for k in 8:
+				var tt := bt - 0.035 * (k + 1)
+				if tt > 0.0:
+					draw_circle(px_of(_pos_at(b, tt)), SQ * 0.15 * (1.0 - k * 0.1), Color(1.0, 0.8, 0.4, 0.5 - k * 0.055))
+			var bp := px_of(_pos_at(b, bt))
+			draw_circle(bp, SQ * 0.19, Color(0.97, 0.97, 1.0))
+			draw_circle(bp + Vector2(-2.5, -2.5), SQ * 0.06, Color(1, 1, 1))
+			var hs: Array = b["res"]["hits"]
+			for j in mini(int(b["paid"]), hs.size()):
+				got += int(hs[j]["coins"])
 		if got > 0:
 			_t(Vector2(BX, BY - 1.3 * SQ + 18), "+%d" % got, 16, TvScreen.C_ACCENT, 8 * SQ - 6, HORIZONTAL_ALIGNMENT_RIGHT)
-	elif pf.can_drop() and on_rail(hover):
+	if pf.can_drop() and pf.tray.is_empty() and on_rail(hover):
 		draw_circle(px_of(Vector2(board_of(hover).x, -0.5)), SQ * 0.19, Color(1, 1, 1, 0.35))
 	# 깨진 조각 · 번 돈
 	for b in _bits:
@@ -155,9 +175,13 @@ func _draw() -> void:
 	for p in _pops:
 		var a := 1.0 - float(p[2]) / 0.9
 		_t((p[0] as Vector2) - Vector2(30, 0), str(p[1]), 15, Color(TvScreen.C_ACCENT, a), 60, HORIZONTAL_ALIGNMENT_CENTER)
-	# 손 기물
-	if pf.tray.is_empty() and not pf.started:
-		_t(Vector2(0, TRAY_Y + 30), T.s("m_hint_pull"), 11, TvScreen.C_DIM, W, HORIZONTAL_ALIGNMENT_CENTER)
+	# 손 기물 (누를 때마다 1번 자리부터)
+	if not pf.tray.is_empty():
+		_t(Vector2(0, TRAY_Y + 16), T.s("pin_auto_hint"), 12, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
+	elif not pf.started:
+		_t(Vector2(0, TRAY_Y + 30), T.s("m_hint_pull") if pf.pulls == 0 else T.s("m_hint_drop"), 13, TvScreen.C_TUT, W, HORIZONTAL_ALIGNMENT_CENTER)
+	elif not pf.done():
+		_t(Vector2(0, TRAY_Y + 30), T.s("pin_more_ball"), 12, TvScreen.C_ACCENT, W, HORIZONTAL_ALIGNMENT_CENTER)
 	for k in pf.tray.size():
 		if k == hidden_tray:
 			continue
@@ -186,8 +210,8 @@ func _token(c: Vector2, pc: Dictionary, k: float, sel: bool) -> void:
 		draw_string(pfont, c + Vector2(r * 0.25, -r * 0.45), Pieces.badge(code), HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * k), Color(0.1, 0.5, 0.45))
 	_t(c + Vector2(r * 0.45, r + 2), str(int(pc["hp"])), int(11 * k), TvScreen.C_RED)
 
-static func _pos_at(pf: PinballFlow, t: float) -> Vector2:
-	var path: PackedVector2Array = pf.ball["res"]["path"]
+static func _pos_at(b: Dictionary, t: float) -> Vector2:
+	var path: PackedVector2Array = b["res"]["path"]
 	var f := t * 60.0
 	var k := clampi(int(f), 0, path.size() - 1)
 	return path[k].lerp(path[mini(k + 1, path.size() - 1)], f - int(f))

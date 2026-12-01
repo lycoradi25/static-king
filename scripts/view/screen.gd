@@ -153,7 +153,11 @@ func _draw() -> void:
 			_draw_machine()
 			match game.state:
 				Game.St.INTRO: _draw_intro()
-				Game.St.RESULT: _draw_result()
+				Game.St.RESULT:
+					if game.result_hold():
+						_draw_mate_banner()
+					else:
+						_draw_result()
 	for p in pops:
 		var a: float = 1.0 - p["t"] / 1.2
 		txt(p["pos"] + Vector2(-80, -10 - p["t"] * 40.0), p["text"], 16, Color(C_ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 160)
@@ -338,6 +342,14 @@ func _draw_intro() -> void:
 	if not el.is_empty():
 		txt(Vector2(r.position.x, r.position.y + 236), T.s("enemy_up"), 16, C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		txt(Vector2(r.position.x, r.position.y + 258), "%s %s → %s" % [Board.sq_name(el[0]), Pieces.name_of(el[1], T.lang), Pieces.name_of(el[2], T.lang)], 11, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+## 판 끝 직후: 판 (마지막 수 표시) 은 그대로, 아래에 띠 하나만
+func _draw_mate_banner() -> void:
+	var r := Rect2(BX, BY + SQ * 8 + 4, SQ * 8, 26)
+	var win := game.result_win
+	draw_rect(r, Color(0, 0, 0, 0.75))
+	var key := "mate_banner_win" if win else ("mate_banner_lose" if game.result_reason == "mated" else "mate_banner_end")
+	txt(r.position + Vector2(0, 18), T.s(key), 15, C_ACCENT if win else C_RED, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 func _draw_result() -> void:
 	var r := _panel()
