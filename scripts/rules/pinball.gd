@@ -252,7 +252,10 @@ func _ball_step(o: Dictionary, r: float, br: float, hr: float, grav: float, wb: 
 				mult *= 2.0
 			if pc["look"] == "q":
 				o["next_x2"] = true
-			var got := int(floor(base_money(pc) * mult))
+			# 돈 비율 (rate): 공이 많아진 만큼 한 번에 덜 (끝수는 공마다 모아 둠 → 다음 맞음에 더해짐)
+			var raw := base_money(pc) * mult * num("ball", "rate", 1.0) + float(o.get("frac", 0.0))
+			var got := int(floor(raw))
+			o["frac"] = raw - got
 			o["coins"] = int(o["coins"]) + got
 			pc["heat"] = int(pc.get("heat", 0)) + 1
 			var broke := false
