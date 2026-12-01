@@ -43,6 +43,11 @@ func _init() -> void:
 	var holes := int(a.get("holes", 0))
 	var obst := int(a.get("obst", 0))
 	var rs := RunState.new(1)
+	# --army=b1:forkrider,c1:amazon (강화한 군대 = 릴 그림이 바뀜) · --tough=1 (강철 받침 부적)
+	if a.has("army"):
+		for kv in str(a["army"]).split(","):
+			var p2 := kv.split(":")
+			rs.army[Board.name_to_sq(p2[0])] = p2[1]
 	var tot: Array = []
 	var ends := {}
 	var hits := 0
@@ -51,6 +56,7 @@ func _init() -> void:
 	rng.seed = 7
 	for d in days:
 		var pb := Pinball.new(1000 + d)
+		pb.mods = {"tough": int(a.get("tough", 0))}
 		pb.dig_holes(holes)
 		var ob: Array = []
 		for k in obst:

@@ -20,6 +20,8 @@ var paid := 0                # 오늘 돈 내고 당긴 수
 var tray: Array = []         # 손에 든 기물 [{"code", "gold"}] (아직 판에 안 놓음)
 var sel_tray := -1           # 고른 손 기물
 var sel_sq := -1             # 옮기려고 고른 판 위 기물
+var tix_wait: Array = []      # 아직 기계에 안 넣은 레버 티켓 (갈래)
+var balls_wait: Array = []    # 아직 안 넣은 쇠공
 var balls_left := 3
 var balls_total := 3
 var started := false         # 첫 공을 떨어뜨림 → 레버 · 놓기 끝
@@ -67,18 +69,14 @@ func begin(_fresh: bool = true) -> void:
 	hit_log.clear()
 	hits_n = 0
 	note = ""
-	# 레버: 공짜 2 + 어제 대국 버티기 (20 · 40수)
-	free_left = int(n("day", "free_levers", 2))
-	for m in Pinball.num_s("day", "survive", "20,40").split(","):
-		if g.last_moves >= int(m) - Charms.total(rs, "survivor"):
-			free_left += 1
-	# 주간 미션 성공마다 레버 +1 (다음 날 한 번)
-	free_left += int(rs.stacks.get("lever_bonus", 0)) + Charms.total(rs, "regular")
+	# 레버 · 공 = 어젯밤에 받은 티켓 · 쇠공 (tomorrow). 아침에 기계에 넣어야 씀 (12-01 사용자 "티켓과 공을 받아서 그걸 넣어서 돌린단 느낌")
+	var tm := tomorrow()
 	rs.stacks.erase("lever_bonus")
-	free_left = mini(free_left, mini(int(n("day", "free_max", 3)), int(n("day", "max_levers", 5))))
-	# 공: 3 + 어제 잡은 기계 기물 (폰 빼고) 트로피
-	balls_total = int(n("day", "balls", 3)) + mini(g.trophies, int(n("day", "trophy_max", 5))) + Charms.total(rs, "ball_plus") + Charms.total(rs, "cursed_dice")
-	balls_left = balls_total
+	tix_wait = tm["tickets"].duplicate()
+	balls_wait = tm["balls"].duplicate()
+	free_left = 0
+	balls_total = balls_wait.size()
+	balls_left = 0
 	# 기계 구멍 · 잡혀 간 내 기물 (장애물)
 	pb.dig_holes(maxi(0, hole_count() - Charms.total(rs, "plug")) + (2 if Charms.has(rs, "cursed_dice") else 0))
 	var lost := g.lost_codes.duplicate()
@@ -127,6 +125,51 @@ func _mods() -> Dictionary:
 	return {"tough": Charms.total(rs, "tough"), "pawn": Charms.total(rs, "piggy"), "combo": Charms.total(rs, "combo_up"),
 		"queen": Charms.total(rs, "queen_ball"), "safety": Charms.total(rs, "safety")}
 
+## 내일 아침 받을 것 (대국 결과 화면에서도 씀, 바꾸지 않음):
+## tickets = 레버 티켓 갈래 ["day" 공짜 · "red" 버티기 · "gold" 미션 · 부적], balls = 쇠공 ["" 보통 · 잡은 기물 이름 = 그 모양 새김]
+func tomorrow() -> Dictionary:
+	var rs := g.run
+	var tk: Array = []
+	for k in int(n("day", "free_levers", 2)):
+		tk.append("day")
+	for m in Pinball.num_s("day", "survive", "20,40").split(","):
+		if g.last_moves >= int(m) - Charms.total(rs, "survivor"):
+			tk.append("red")
+	for k in int(rs.stacks.get("lever_bonus", 0)) + Charms.total(rs, "regular"):
+		tk.append("gold")
+	tk = tk.slice(0, mini(int(n("day", "free_max", 3)), int(n("day", "max_levers", 5))))
+	var bl: Array = []
+	for k in int(n("day", "balls", 3)) + Charms.total(rs, "ball_plus") + Charms.total(rs, "cursed_dice"):
+		bl.append("")
+	var tc: Array = g.trophy_codes.slice(0, int(n("day", "trophy_max", 5)))
+	for c in tc:
+		bl.append(str(c))
+	for k in mini(g.trophies, int(n("day", "trophy_max", 5))) - tc.size():
+		bl.append("n")
+	return {"tickets": tk, "balls": bl}
+
+## 아직 기계에 안 넣은 티켓 · 쇠공이 있나
+func loading() -> bool:
+	return not tix_wait.is_empty() or not balls_wait.is_empty()
+
+## 하나 넣기 (티켓 먼저, 그다음 쇠공). 돌려줌 = 넣은 것 {"kind": "ticket" | "ball", "v"}
+func insert_one() -> Dictionary:
+	if not tix_wait.is_empty():
+		var t: String = tix_wait.pop_front()
+		free_left += 1
+		g.fx.emit("sfx", {"k": "click"})
+		return {"kind": "ticket", "v": t}
+	if not balls_wait.is_empty():
+		var b: String = balls_wait.pop_front()
+		balls_left += 1
+		g.fx.emit("sfx", {"k": "move"})
+		return {"kind": "ball", "v": b}
+	return {}
+
+func insert_all() -> void:
+	while loading():
+		insert_one()
+
 func max_levers() -> int:
 	return int(n("day", "max_levers", 5))
 
@@ -134,7 +177,7 @@ func lever_price() -> int:
 	return 0 if free_left > 0 else Slot.lever_price(paid)
 
 func can_pull() -> bool:
-	return not started and pulls < max_levers() and reel_t >= REEL_T and (free_left > 0 or g.run.coins >= lever_price())
+	return not loading() and not started and pulls < max_levers() and reel_t >= REEL_T and (free_left > 0 or g.run.coins >= lever_price())
 
 ## 레버 당기기 → 나온 내 기물 3개가 손에 들어옴
 func pull() -> bool:
@@ -293,7 +336,7 @@ func spinning() -> bool:
 	return not balls.is_empty()
 
 func can_drop() -> bool:
-	return balls_left > 0 and reel_t >= REEL_T
+	return not loading() and balls_left > 0 and reel_t >= REEL_T
 
 ## x = 판 위 발사 자리 (0 ~ 8)
 func drop(x: float) -> bool:
@@ -380,7 +423,9 @@ func can_roll() -> bool:
 
 ## 스페이스: 레버 → 손 기물 놓기 (하나씩) → 공 (떨어지는 중에 또 누르면 공 하나 더) → 상점
 func key_next() -> void:
-	if not started and tray.is_empty() and can_pull() and pulls == 0:
+	if loading():
+		insert_all()
+	elif not started and tray.is_empty() and can_pull() and pulls == 0:
 		pull()
 	elif not started and not tray.is_empty() and reel_t >= REEL_T:
 		place_next()

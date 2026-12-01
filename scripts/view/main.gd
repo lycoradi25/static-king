@@ -238,6 +238,8 @@ func _shot_flow() -> void:
 		if scene == "gamble":
 			# --scene=gamble --pulls=2 --balls=1 --ballt=0.6
 			game.gamble.begin(false)
+			if not _args.has("loading"):
+				game.gamble.insert_all()
 			room.noise = 0.0
 			screen.pops.clear()
 			var pf := game.gamble

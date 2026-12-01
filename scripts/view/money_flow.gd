@@ -33,6 +33,7 @@ func capture(to: int, cap: String, mover: String) -> void:
 	g.caps_n += 1
 	if Pieces.look(cap) != "p":
 		g.trophies += 1
+		g.trophy_codes.append(cap.to_lower())
 	pay(to, "", maxi(1, Pieces.value(cap)) + Charms.total(g.run, "bounty"))
 	if g.logging:
 		g.ev_log.append({"k": "cap", "v": Pieces.value(cap), "mover": mover, "moves": g.moves_used})

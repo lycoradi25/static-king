@@ -27,6 +27,8 @@ var _from := Transform3D()
 var _blend := 1.0
 var tv_mat: ShaderMaterial
 var machine: Machine3D
+var goods: Goods3D                   # 티켓 · 쇠공 · 동전 (goods3d.gd)
+var _tvwide := false
 var _coin_root: Node3D
 var _coin_n := -1
 var _cal: Label3D
@@ -75,6 +77,10 @@ func _ready() -> void:
 	add_child(back)
 	machine = Machine3D.new()
 	add_child(machine)
+	goods = Goods3D.new()
+	goods.machine = machine
+	goods.room = self
+	add_child(goods)
 	_targets.append([AABB(_tp(Vector3(-0.45, 0, -0.55)), Vector3(0.9, 0.7, 0.62) * TVK), "tv"])
 	_targets.append([machine.aabb(), "machine"])
 	_targets.append([AABB(Vector3(-1.6, 0.6, -1.3), Vector3(2.0, 0.2, 0.9)), "desk"])
@@ -88,6 +94,11 @@ func view_xf(v: String) -> Transform3D:
 	match v:
 		"tv":
 			var d := (TV_SIZE.y * 0.5 + 0.04) / tan(deg_to_rad(FOV * 0.5))
+			if _tvwide:
+				# 진 판 결과: 조금 물러나 TV 아래 책상까지 (티켓 · 쇠공이 나오는 것이 보이게)
+				var c := TV_POS + Vector3(0.12, -0.17, 0)
+				t.origin = c + Vector3(0, 0.08, d * 1.45)
+				return t.looking_at(c, Vector3.UP)
 			t.origin = TV_POS + Vector3(0, 0, d)
 			return t.looking_at(TV_POS, Vector3.UP)
 		"machine":
@@ -128,6 +139,12 @@ func setup(vp: SubViewport) -> void:
 	tv_mat.set_shader_parameter("screen_tex", vp.get_texture())
 
 func _process(dt: float) -> void:
+	var wide := game != null and game.state == Game.St.RESULT and not game.result_win and not game.result_hold() and not game.broke
+	if wide != _tvwide:
+		_tvwide = wide
+		if view == "tv":
+			_from = cam.transform
+			_blend = 0.0
 	if view == "machine" and machine.focus != _mfocus:
 		_mfocus = machine.focus
 		_from = cam.transform
@@ -156,6 +173,8 @@ func _process(dt: float) -> void:
 		back.game = game
 		back.sync()
 		machine.sync(dt)
+		goods.game = game
+		goods.sync(dt)
 
 ## 화면 효과 세기: 둘러볼 때 = 큰 점 · 글을 읽는 시선 (TV · 단말기 · 기계) = 작은 점 (글이 뭉개지지 않게)
 func _update_post() -> void:

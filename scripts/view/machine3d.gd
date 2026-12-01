@@ -43,8 +43,7 @@ func _ready() -> void:
 		_reels.append([lb, reel])
 	_info = B3.label(self, "", Vector3(0, 0.815, 0.312), 0.026, Color(1.0, 0.85, 0.45))
 	_hint = B3.label(self, "", Vector3(0, 0.783, 0.312), 0.02, Color(0.6, 0.9, 1.0))
-	# 동전 받이
-	B3.box(self, Vector3(0.3, 0.08, 0.06), Vector3(0, 0.18, 0.32), dark)
+	# (동전 받이 · 티켓 구멍 · 쇠공 통 = goods3d.gd)
 	# 레버 (오른쪽)
 	B3.box(self, Vector3(0.05, 0.12, 0.12), Vector3(0.475, 0.62, 0.26), chrome)
 	_lever = Node3D.new()
@@ -101,12 +100,17 @@ func aabb() -> AABB:
 func view_xf() -> Transform3D:
 	var gx := global_transform
 	var t := Transform3D()
+	if focus == "load":
+		# 받은 티켓 · 쇠공 (받이 안) · 티켓 구멍 · 쇠공 통이 한눈에 (조금 위에서)
+		t.origin = gx * Vector3(-0.08, 1.3, 1.2)
+		return t.looking_at(gx * Vector3(-0.12, 0.78, 0.3), Vector3.UP)
 	if focus == "reel":
 		t.origin = gx * Vector3(0.22, 0.98, 1.35)
 		return t.looking_at(gx * Vector3(0.14, 0.7, 0.3), Vector3.UP)
-	var c := board_root.global_transform * Vector3(0, -0.02, 0)
+	# 동전 받이까지 보이게 조금 아래로 · 조금 물러남 (12-01 "돈 나오는 곳에서 나오게")
+	var c := board_root.global_transform * Vector3(0, -0.13, 0)
 	var n := board_root.global_transform.basis.z.normalized()
-	var h := SCR.y * SC * 0.5 + 0.05
+	var h := SCR.y * SC * 0.5 + 0.17
 	t.origin = c + n * (h / tan(deg_to_rad(Room3D.FOV * 0.5)))
 	return t.looking_at(c, board_root.global_transform.basis.y.normalized())
 
@@ -114,6 +118,8 @@ func view_xf() -> Transform3D:
 func _pick_focus(pf: PinballFlow) -> String:
 	if pf.pb == null:
 		return "reel"
+	if pf.loading():
+		return "load"
 	if pf.reel_t < PinballFlow.REEL_T + 0.7:
 		return "reel"
 	if not pf.started and pf.free_left > 0:
@@ -136,7 +142,9 @@ func sync(dt: float) -> void:
 	pin.tick(dt, pf)
 	focus = _pick_focus(pf)
 	_info.text = T.s("m_info") % [pf.pulls, pf.max_levers(), pf.balls_left, pf.balls_total, pf.day_won]
-	if pf.done():
+	if pf.loading():
+		_hint.text = T.s("m_hint_load") % [pf.tix_wait.size(), pf.balls_wait.size()]
+	elif pf.done():
 		_hint.text = T.s("m_hint_done")
 	elif not pf.started and pf.free_left > 0 and pf.pulls > 0:
 		_hint.text = T.s("m_hint_more") % pf.free_left
@@ -242,6 +250,13 @@ func press(cam: Camera3D, p: Vector2) -> void:
 	if game == null or game.state != Game.St.GAMBLE:
 		return
 	var pf := game.gamble
+	# 받은 티켓 · 쇠공을 먼저 넣음: 기계를 누를 때마다 하나 · 레버 = 다 (12-01 사용자 "티켓과 공을 받아서 그걸 넣어서 돌린단 느낌")
+	if pf.loading():
+		if _on_lever(cam, p):
+			pf.insert_all()
+		else:
+			pf.insert_one()
+		return
 	if _on_lever(cam, p):
 		if pf.pull():
 			_lever_t = 0.0

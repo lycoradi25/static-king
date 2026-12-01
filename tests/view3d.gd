@@ -50,8 +50,23 @@ func _init() -> void:
 	await process_frame
 	room._blend = 1.0
 	await process_frame
-	check("레버 당기기 전 = 릴 가까이", m.focus == "reel", m.focus)
+	check("받은 것 넣기 전 = 받이 · 티켓 구멍이 보이는 시선", m.focus == "load", m.focus)
 	var knob := cam.unproject_position(m.to_global(Vector3(0.51, 0.96, 0.26)))
+	# 받은 티켓 · 쇠공 넣기 (12-01 사용자 "티켓과 공을 받아서 그걸 넣어서 돌린단 느낌")
+	check("아침 처음 = 티켓 · 쇠공을 아직 안 넣음", g.gamble.loading() and not g.gamble.can_pull())
+	var slot := cam.unproject_position(m.to_global(Goods3D.SLOT))
+	_mouse(slot, true)
+	_mouse(slot, false)
+	check("기계 누르기 = 티켓 하나 넣음", g.gamble.free_left == 1 and g.gamble.loading(), str(g.gamble.free_left))
+	_mouse(knob, true)
+	_mouse(knob, false)
+	check("넣는 중 레버 = 다 넣음 (당기지는 않음)", not g.gamble.loading() and g.gamble.pulls == 0 and g.gamble.balls_left == 3)
+	for k in 3:
+		await process_frame
+		room._blend = 1.0
+	await process_frame
+	check("다 넣으면 = 릴 가까이", m.focus == "reel", m.focus)
+	knob = cam.unproject_position(m.to_global(Vector3(0.51, 0.96, 0.26)))
 	_mouse(knob, true)
 	_mouse(knob, false)
 	check("레버 누르기 = 당김", g.gamble.pulls == 1, str(g.gamble.pulls))

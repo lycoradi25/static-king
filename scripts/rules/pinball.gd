@@ -71,7 +71,8 @@ func base_money(pc: Dictionary) -> int:
 	if bool(pc["obst"]):
 		return 0
 	var lk: String = pc["look"]
-	var n := int(num("look_" + lk, "money", 1)) + int(pc["tier"])
+	# 강화 단계 2 마다 +1 (12-01 기록: 단계마다 +1 이면 강한 군대의 아침이 하루 600 넘게 → 💡 반으로)
+	var n := int(num("look_" + lk, "money", 1)) + int(pc["tier"]) / 2
 	if lk == "p":
 		n += int(tribe.get("p", 0)) + int(mods.get("pawn", 0))
 		if flags.has("p"):

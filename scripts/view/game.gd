@@ -48,6 +48,7 @@ var machine: MachineFlow     # 엔진 일 · 기계 수 (machine_flow.gd)
 var mission: MissionFlow     # 대국 내기 (mission_flow.gd)
 var gamble: PinballFlow      # 아침 = 오른쪽 기계 (777 · 핀볼, pinball_flow.gd, 14차)
 var lost_codes: Array = []   # 이번 판 잡힌 내 기물 → 다음 날 핀볼 장애물
+var trophy_codes: Array = []  # 이번 판 잡은 기계 기물 이름 (쇠공에 새김)
 var trophies := 0            # 이번 판 잡은 기계 기물 (폰 빼고) → 다음 날 공 +1
 var last_moves := 0          # 지난 판 버틴 수 → 다음 날 레버
 var resign_extra := 0        # 빨리 기권 → 장애물 +1
@@ -142,6 +143,7 @@ func start_stage() -> void:
 	moves_used = 0
 	lost_codes.clear()
 	trophies = 0
+	trophy_codes.clear()
 	resign_extra = 0
 	earned = 0
 	caps_n = 0
