@@ -363,6 +363,9 @@ func _run_state() -> void:
 	tr.tonight_now = tl0
 	var tfen := Board.from_fen(tr.start_fen({"tonight": tl0}))
 	check("오늘 밤 판: e2 = 켄타우로스 · e3 = 폰 · 군대는 그대로", tfen.sq[Board.name_to_sq("e2")] == "CENTAUR" and tfen.sq[Board.name_to_sq("e3")] == "P" and tr.army[Board.name_to_sq("e2")] == "p" and not tr.stacks.has("tonight"), "%s %s" % [tfen.sq[Board.name_to_sq("e2")], tfen.sq[Board.name_to_sq("e3")]])
+	var thd := RunState.new(3)
+	thd.hard = true
+	check("하드 모드: 폰 셋이어도 폰을 더하지 않음", Tonight.grant(thd, {"triple": "p", "best": "p"})["kind"] == "" and not thd.stacks.has("tonight"))
 	check("오늘 밤 기물도 엔진 걸음에 들어감", "centaur" in tr.engine_codes())
 	tr.tonight_now = []
 	check("다음 판은 원래대로", Board.from_fen(tr.start_fen()).sq[Board.name_to_sq("e2")] == "P")

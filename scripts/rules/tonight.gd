@@ -20,6 +20,9 @@ static func grant(rs: RunState, judge: Dictionary) -> Dictionary:
 	var list: Array = rs.stacks.get("tonight", [])
 	var taken: Array = list.map(func(e: Dictionary) -> int: return int(e["sq"]))
 	var sq := -1
+	# 하드 모드는 내 기물을 늘리지 않음 (12-01 사용자 "하드모드에서 내 기물 추가시키는거 하지 마. 난 안샀는데 계속 추가됨"). 핀볼 효과는 그대로
+	if tl == "p" and rs.hard:
+		return {"kind": "", "sq": -1, "code": ""}
 	if tl == "p":
 		for nm in EXTRA_ORDER:
 			var i := Board.name_to_sq(nm)
