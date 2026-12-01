@@ -94,19 +94,24 @@ static func name_to_sq(n: String) -> int:
 static func is_white(p: String) -> bool:
 	return p != "" and p == p.to_upper()
 
-## 캐슬링 권리 정리: 킹 · 진짜 룩이 제자리에 없으면 지운다 (룩을 챈슬러로 키우면 캐슬링 없음)
+## 캐슬링 권리 정리: 킹 · 룩 갈래 기물이 제자리에 없으면 지운다
+## (12-01 사용자 "가끔 캐슬링이 안될 때가 있어": 예전엔 룩을 키우면 캐슬링이 사라졌음 → 룩에서 키운 기물도 캐슬링, 엔진도 castlingRookPieces 로 같게)
 func _fix_castle() -> void:
 	var out := ""
 	for c in castle:
 		var ok := false
 		match c:
-			"K": ok = sq[4] == "K" and sq[7] == "R"
-			"Q": ok = sq[4] == "K" and sq[0] == "R"
-			"k": ok = sq[60] == "k" and sq[63] == "r"
-			"q": ok = sq[60] == "k" and sq[56] == "r"
+			"K": ok = sq[4] == "K" and castle_rook(sq[7], true)
+			"Q": ok = sq[4] == "K" and castle_rook(sq[0], true)
+			"k": ok = sq[60] == "k" and castle_rook(sq[63], false)
+			"q": ok = sq[60] == "k" and castle_rook(sq[56], false)
 		if ok:
 			out += c
 	castle = out
+
+## 캐슬링할 수 있는 기물: 룩 갈래 (생김새 r)
+static func castle_rook(p: String, white: bool) -> bool:
+	return p != "" and is_white(p) == white and Pieces.look(p) == "r"
 
 func king_sq(white: bool) -> int:
 	return sq.find("K" if white else "k")
@@ -288,12 +293,14 @@ func _apply(m: String) -> void:
 		cap = true
 	# 캐슬링: 룩도 옮김
 	if low == "k" and abs(to - from) == 2:
-		if to > from:
-			sq[from + 1] = sq[from + 3]
-			sq[from + 3] = ""
-		else:
-			sq[from - 1] = sq[from - 4]
-			sq[from - 4] = ""
+		var rf := from + 3 if to > from else from - 4
+		var rt := from + 1 if to > from else from - 1
+		sq[rt] = sq[rf]
+		sq[rf] = ""
+		meta.erase(rt)
+		if meta.has(rf):
+			meta[rt] = meta[rf]
+			meta.erase(rf)
 	sq[to] = p
 	sq[from] = ""
 	meta.erase(to)

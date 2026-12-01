@@ -21,8 +21,10 @@ func show(evs: Array, mult: int = 1, big: bool = false) -> void:
 					v = int(ceil(v / 2.0))
 				if game.logging:
 					game.ev_log.append({"k": "cap", "v": v, "mover": "", "look": "", "moves": game.moves_used, "again": not game.bonus.is_empty(), "power": true, "eval": game.eval_target})
-				# 능력으로 잡음 (13차: 대국에서는 돈 없음)
+				# 능력으로 잡음 (13차: 대국에서는 돈 없음). 주간 미션 "잡기" 에는 셈 (12-01)
 				game.caps_n += 1
+				if str(e["p"]) != "" and not Board.is_white(str(e["p"])):
+					game.mission.on_capture(int(e["sq"]), str(e["p"]), "")
 				_pop(e["sq"], T.s(e["label"]), d)
 				game.fx.emit("sfx", {"k": "capture", "delay": 0.1 + d})
 				kills += 1

@@ -236,6 +236,21 @@ func _run_state() -> void:
 	check("보통 모드: 기계 그대로", RunState.new(4).start_fen() == RunState.START)
 	check("기물까지 가는 길", RunState.new(1).path_to("guard") == ["p", "bero", "guard"], str(RunState.new(1).path_to("guard")))
 
+	# 캐슬링: 룩을 키워도 됨 · 킹을 키운 건 아님
+	var cr := RunState.new(5)
+	cr.army[7] = "chancel"
+	var cb := Board.from_fen(cr.start_fen())
+	cb.sq[5] = ""
+	cb.sq[6] = ""
+	check("룩을 챈슬러로 키워도 캐슬링 권리", cb.castle.contains("K"), cb.castle)
+	check("챈슬러와 캐슬링 = 챈슬러가 f1", "e1g1" in cb.legal_moves() and (func() -> bool: var c2 := cb.copy(); c2._apply("e1g1"); return c2.sq[5] == "CHANCEL" and c2.sq[6] == "K").call())
+	# 폰 갈래만 잡는 능력 (도리깨 · 난동): 기계 은장 (폰에서 키움) 도 잡음
+	var mb := Board.from_fen("4k3/8/8/2(silver)Pp3/8/8/8/4K3 w - - 0 1")
+	var kills: Array = []
+	Monsters._kill_if(mb, Board.name_to_sq("c5"), kills, "smash", true)
+	Monsters._kill_if(mb, Board.name_to_sq("e5"), kills, "smash", true)
+	Monsters._kill_if(mb, Board.name_to_sq("d5"), kills, "smash", true)
+	check("폰만 잡는 능력 = 기계 폰 · 은장 잡음, 내 폰은 안 잡음", kills.size() == 2 and mb.sq[Board.name_to_sq("d5")] == "P", str(kills))
 	# 핀볼 (14차): 결정적 · 돈 · 부서짐 · 구멍 · 장애물
 	var pa := Pinball.new(11)
 	var pc2 := Pinball.new(11)
@@ -247,6 +262,41 @@ func _run_state() -> void:
 	var da := pa.drop(3.9)
 	var dc := pc2.drop(3.9)
 	check("핀볼: 같은 시드 = 같은 길", da["path"] == dc["path"] and da["coins"] == dc["coins"] and da["end"] == dc["end"])
+	# 공 여러 개 (12-01 사용자 "핀볼이 빈 칸에 튕기며 돈 벌릴 때가 있어"): 시간 순서로 다시 그려도 돈 받는 칸엔 늘 기물이 있음
+	var empty_hit := 0
+	var hits_n := 0
+	for sd in 30:
+		var pg := Pinball.new(100 + sd)
+		for nm in ["d6", "e5", "c5", "f6", "d4", "f4", "b6", "e3"]:
+			pg.place(Board.name_to_sq(nm), "p" if sd % 2 == 0 else "n")
+		var board0 := pg.pieces.duplicate(true)
+		var starts := [{"x": 3.6, "at": 0.0}, {"x": 4.1, "at": 0.35}, {"x": 3.0, "at": 0.9}]
+		var rs3 := pg.drop_group(starts)
+		var evs: Array = []
+		for k in rs3.size():
+			for h in rs3[k]["hits"]:
+				evs.append([float(h["t"]) + float(starts[k]["at"]), h])
+		evs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for e in evs:
+			var h: Dictionary = e[1]
+			var sq := int(h["sq"])
+			if sq < 0:
+				continue
+			hits_n += 1
+			if not board0.has(sq):
+				empty_hit += 1
+				continue
+			board0[sq]["hp"] = int(board0[sq]["hp"]) - 1
+			if bool(h["broke"]):
+				board0.erase(sq)
+	check("핀볼: 공 3개 함께 = 빈 칸에서 돈 없음", empty_hit == 0 and hits_n > 20, "%d / %d" % [empty_hit, hits_n])
+	var p1b := Pinball.new(11)
+	for nm in ["d5", "e4", "c3", "e6"]:
+		p1b.place(Board.name_to_sq(nm), "n")
+	var p1c := Pinball.new(11)
+	for nm in ["d5", "e4", "c3", "e6"]:
+		p1c.place(Board.name_to_sq(nm), "n")
+	check("핀볼: 공 하나 묶음 = 예전 drop 과 같음", p1b.drop(3.9)["path"] == p1c.drop_group([{"x": 3.9, "at": 0.0}])[0]["path"])
 	var pe := Pinball.new(2)
 	var ends_ok := true
 	for t in 60:
@@ -481,9 +531,10 @@ func _store() -> void:
 	check("상대 비숍 잡기: 나이트는 안 셈 · 비숍이면 성공", not Weekly.count(mb, "cap", "n") and Weekly.count(mb, "cap", "b") and bool(mb["ok"]))
 	var mf2 := Weekly.make("fork2")
 	Weekly.count(mf2, "tac", "fork")
-	check("포크 2번: 두 번째에 성공", not bool(mf2["ok"]) and Weekly.count(mf2, "tac", "fork"))
+	Weekly.count(mf2, "tac", "fork")
+	check("포크 3번: 세 번째에 성공", not bool(mf2["ok"]) and Weekly.count(mf2, "tac", "fork"))
 	var ms := Weekly.make("survive30")
-	check("30수 버티기: 29 는 아님 · 30 이면 성공", not Weekly.count(ms, "survive", 29) and Weekly.count(ms, "survive", 30))
+	check("35수 버티기: 34 는 아님 · 35 면 성공", not Weekly.count(ms, "survive", 34) and Weekly.count(ms, "survive", 35))
 	check("빨간 필수 못 하면 상납금 ×1.25", Weekly.tax(wl) == 1.25 and Weekly.tax([Weekly.make("cap_b")]) == 1.0)
 	var wl2 := wl.duplicate(true)
 	Weekly.reroll(wl2, 0, wr)
@@ -604,6 +655,27 @@ func _engine() -> void:
 		if got != ours:
 			pbad.append("%s 엔진 %d 우리 %d" % [code, got, ours])
 	check("수 세기 2수 = 엔진과 같음 (기계 쪽 요정 기물)", pbad.is_empty(), str(pbad))
+	# 룩 갈래 기물로 캐슬링 (12-01 사용자 "가끔 캐슬링이 안될 때가 있어"): 엔진도 같은 수
+	pbad.clear()
+	for code in ["chancel", "drook", "polerook", "rcannon", "keeper"]:
+		var pb := Board.from_fen("r3k2r/pp1n1ppp/2p1bn2/3pp3/3PP3/2N1B3/PPP2PPP/(%s)3K2(%s) w KQkq - 0 1" % [code.to_upper(), code.to_upper()])
+		var pv := Pieces.build_engine([code])
+		e.set_variant(pv[0], pv[1])
+		lines.clear()
+		e.send_raw("position fen " + pb.to_engine_fen())
+		e.send_raw("go perft 2")
+		var got := -1
+		for i in 200:
+			for l in lines:
+				if l.begins_with("Nodes searched"):
+					got = int(l.split(":")[1])
+			if got >= 0:
+				break
+			await create_timer(0.03).timeout
+		var ours := pb.perft(2)
+		if got != ours or not "e1g1" in pb.legal_moves():
+			pbad.append("%s 엔진 %d 우리 %d" % [code, got, ours])
+	check("룩 갈래 캐슬링 = 엔진과 같음", pbad.is_empty(), str(pbad))
 	# 고른 수만 (searchmoves): 기절 · 킹만
 	res.clear()
 	var sb := Board.from_fen(RunState.START)
