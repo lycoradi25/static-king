@@ -29,6 +29,7 @@ var stock := 0                     # 기계 주식 수
 var debt := 0                      # 빚 (판마다 갚음)
 var debt_miss := 0                 # 못 갚은 판 수 (쌓이면 기계가 강화)
 var mercs := 0                     # 용병 수 (3번째 줄 폰)
+var tonight_now: Array = []         # 이번 판 777 보너스 기물 (Tonight, 저장 안 함 · 판마다 새로)
 var cards := {}                    # 사 둔 카드 수 (잡음 · 얼리기 · 매수, 판 중에 한 번씩)
 var free_charm := false            # 오늘 목표를 채움 → 상점 부적 하나 공짜 (13차)
 var rng := RandomNumberGenerator.new()
@@ -61,6 +62,7 @@ func start_fen(m: Dictionary = {}) -> String:
 	var en := Store.enemy_today(self, m)
 	for i in en:
 		b.sq[i] = str(en[i])
+	Tonight.apply(b, m.get("tonight", []))
 	b._fix_castle()
 	return b.to_fen()
 
@@ -444,6 +446,9 @@ func engine_codes() -> Array:
 	for i in army:
 		if not army[i] in out:
 			out.append(army[i])
+	for e in tonight_now:
+		if not str(e["code"]) in out:
+			out.append(str(e["code"]))
 	if "hero" in out and not "amazon" in out:
 		out.append("amazon")
 	for i in enemy:

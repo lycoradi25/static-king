@@ -125,6 +125,9 @@ func start_stage() -> void:
 	# 가게에서 산 것을 꺼냄 + 빚 갚기
 	var st0 := Store.on_start(run)
 	mods = st0["mods"]
+	run.tonight_now = Tonight.take(run)
+	if not run.tonight_now.is_empty():
+		mods["tonight"] = run.tonight_now
 	run.stacks.erase("hot")
 	board = Board.from_fen(run.start_fen(mods))
 	cheat.reset()

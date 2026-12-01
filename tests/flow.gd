@@ -76,6 +76,13 @@ func _init() -> void:
 	g.run.charms.assign(["bounty"])
 	g.menu.start_hard(g.run.snapshot())
 	check("하드 이어 가기: 창병 · 돈 · 부적", g.run.hard and g.run.army[12] == "lance" and g.run.coins == 33 and g.run.charms == ["bounty"] and g.run.games == 1)
+	# 오늘 밤 대국 보너스 (12-01): 아침 나이트 셋 → 그날 밤 판에 켄타우로스, 다음 판은 원래대로
+	g.run = RunState.new(9)
+	Tonight.grant(g.run, {"triple": "n", "best": "centaur", "jackpot": false})
+	g.start_stage()
+	check("777 보너스 → 오늘 밤 e2 = 켄타우로스", g.board.sq[Board.name_to_sq("e2")] == "CENTAUR" and g.run.army[Board.name_to_sq("e2")] == "p", g.board.sq[Board.name_to_sq("e2")])
+	g.start_stage()
+	check("다음 판은 원래 폰", g.board.sq[Board.name_to_sq("e2")] == "P")
 	# 사기 (11-30): 무르기 · 잡음 · 얼리기 · 매수 · 예언 · 되감기
 	g.run = RunState.new(8)
 	g.run.games = 3

@@ -301,6 +301,21 @@ func _run_state() -> void:
 	check("★ 은 아무 갈래", Slot.judge([nn, st, nn])["triple"] == "n")
 	check("♛ 하나라도 = 꽝", Slot.judge([nn, nn, qq])["queens"] == 1 and Slot.judge([nn, nn, qq])["triple"] == "")
 	check("킹 셋 = 잭팟", Slot.judge([{"id": "4", "code": "k", "look": "k"}, st, st])["jackpot"])
+	# 오늘 밤 대국 보너스 (12-01 사용자 결정): 777 셋 → 그날 밤 한 판만
+	var tr := RunState.new(3)
+	var tb1 := Tonight.grant(tr, {"triple": "n", "best": "centaur", "jackpot": false})
+	check("나이트 셋 → e2 폰이 오늘 밤 켄타우로스", tb1["kind"] == "piece" and int(tb1["sq"]) == Board.name_to_sq("e2") and tb1["code"] == "centaur", str(tb1))
+	var tb2 := Tonight.grant(tr, {"triple": "p", "best": "p", "jackpot": false})
+	check("폰 셋 → e3 에 폰 하나 더", tb2["kind"] == "extra" and int(tb2["sq"]) == Board.name_to_sq("e3"))
+	var tb3 := Tonight.grant(tr, {"triple": "k", "best": "k", "jackpot": true})
+	check("잭팟 → 잡음 카드 +1", tb3["kind"] == "jam" and int(tr.cards.get("jam", 0)) == 1)
+	var tl0 := Tonight.take(tr)
+	tr.tonight_now = tl0
+	var tfen := Board.from_fen(tr.start_fen({"tonight": tl0}))
+	check("오늘 밤 판: e2 = 켄타우로스 · e3 = 폰 · 군대는 그대로", tfen.sq[Board.name_to_sq("e2")] == "CENTAUR" and tfen.sq[Board.name_to_sq("e3")] == "P" and tr.army[Board.name_to_sq("e2")] == "p" and not tr.stacks.has("tonight"), "%s %s" % [tfen.sq[Board.name_to_sq("e2")], tfen.sq[Board.name_to_sq("e3")]])
+	check("오늘 밤 기물도 엔진 걸음에 들어감", "centaur" in tr.engine_codes())
+	tr.tonight_now = []
+	check("다음 판은 원래대로", Board.from_fen(tr.start_fen()).sq[Board.name_to_sq("e2")] == "P")
 	check("레버 값 = cfg 대로 오름", Slot.lever_price(0) == 4 and Slot.lever_price(1) == 8 and Slot.lever_price(2) == 16)
 	var lr := RandomNumberGenerator.new()
 	lr.seed = 1

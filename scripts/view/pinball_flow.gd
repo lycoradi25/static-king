@@ -155,6 +155,8 @@ func pull() -> bool:
 		day_won += jp
 		rs.stacks["jackpot"] = int(n("slot", "jackpot_start", 10))
 		note = "JACKPOT +%d" % jp
+		Tonight.grant(rs, judge)
+		note += " · " + T.s("tonight_jam")
 		g.fx.emit("sfx", {"k": "win", "delay": REEL_T})
 	elif tl != "":
 		pb.flags[tl] = true
@@ -162,6 +164,11 @@ func pull() -> bool:
 			balls_left += 1
 			balls_total += 1
 		note = T.s("pin_triple_" + tl)
+		var tb := Tonight.grant(rs, judge)
+		if str(tb["kind"]) == "piece":
+			note += " · " + T.s("tonight_piece") % [Board.sq_name(int(tb["sq"])), Pieces.name_of(str(tb["code"]), T.lang)]
+		elif str(tb["kind"]) == "extra":
+			note += " · " + T.s("tonight_extra") % [Pieces.name_of(str(tb["code"]), T.lang), Board.sq_name(int(tb["sq"]))]
 		g.mission.on_pin("triple")
 		g.fx.emit("sfx", {"k": "charm", "delay": REEL_T})
 	elif not judge["gold"].is_empty():

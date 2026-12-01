@@ -15,6 +15,9 @@ func start_notes(st0: Dictionary) -> void:
 		if Store.kind(id) == "item" and id != "devil_deal" and id != "spy":
 			g.fx.emit("pop", {"sq": -1, "text": Store.name_of(id, T.lang) + "!", "delay": 0.4 + 0.35 * k})
 			k += 1
+	for e in g.run.tonight_now:
+		g.fx.emit("pop", {"sq": int(e["sq"]), "text": T.s("tonight_pop"), "delay": 0.4 + 0.35 * k})
+		k += 1
 	if int(st0["paid"]) > 0:
 		g.fx.emit("pop", {"sq": -1, "text": T.s("debt_paid") % int(st0["paid"]), "delay": 0.4 + 0.35 * k})
 	elif st0["missed"]:

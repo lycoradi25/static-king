@@ -157,6 +157,10 @@ func _shot_flow() -> void:
 					game.run.army.erase(Board.name_to_sq(bits[0]))
 				else:
 					game.run.army[Board.name_to_sq(bits[0])] = bits[1]
+		if _args.has("tonight"):
+			# --tonight=n:centaur (오늘 밤 777 보너스)
+			var tb := str(_args["tonight"]).split(":")
+			Tonight.grant(game.run, {"triple": tb[0], "best": tb[1], "jackpot": false})
 		if _args.has("charms"):
 			game.run.charms.assign(str(_args["charms"]).split(",", false))
 		if _args.has("offers"):
