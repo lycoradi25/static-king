@@ -1,6 +1,6 @@
 class_name BrickView
 extends Node2D
-## 체스 벽돌깨기 시범판 화면 (12-02 셋째판: 벽돌 = 내 기물 · 부수면 돈). brick_tv.gd 가 브라운관 TV 안에 띄움.
+## 체스 벽돌깨기 시범판 화면 (12-02 넷째판: 내려오는 버티기 + 상납금). brick_tv.gd 가 브라운관 TV 안에 띄움.
 ## 규칙은 rules/brick.gd 에 묻고 events 로 손맛을 낸다. 그리기는 brick_draw.gd.
 ## 조작: 마우스를 누른 채 겨누고 떼면 발사 · ←/→ 겨누기 + 스페이스 발사 · F = 빨리 · X = 거둬들이기 · R = 다시 · T = 자동 구경
 ## 시험용 (디버그 빌드만): -- --shot=out/a.png --t=4 --seed=3 [--aim=70 = 겨누는 모습만]
@@ -65,13 +65,9 @@ func _aim_to(m: Vector2) -> void:
 	if d.y < -4.0:
 		aim = clampf(rad_to_deg(atan2(-d.y, d.x)), 8.0, 172.0)
 
-## 판 끝 화면에서 누르기 = 다음 판 (채움) · 다시 (못 채움)
+## 게임오버 화면에서 누르기 = 다시
 func _advance() -> bool:
-	if g.state == "clear":
-		g.next_round()
-		shown_money = 0.0
-		return true
-	if g.state == "fail":
+	if g.state == "over":
 		_restart()
 		return true
 	return false
@@ -110,7 +106,7 @@ func _process(dt: float) -> void:
 		aim = clampf(aim + mv * 70.0 * dt, 8.0, 172.0)
 	shake = maxf(0.0, shake - dt * 30.0) * pow(0.03, dt)
 	red = maxf(0.0, red - dt * 2.0)
-	shown_money = move_toward(shown_money, g.earned, maxf(20.0, absf(g.earned - shown_money) * 6.0) * dt)
+	shown_money = move_toward(shown_money, g.bank, maxf(20.0, absf(g.bank - shown_money) * 6.0) * dt)
 	for id in flash.keys():
 		flash[id] -= dt
 		if flash[id] <= 0.0:
@@ -126,7 +122,7 @@ func _process(dt: float) -> void:
 		_acc += minf(dt, 0.05) * speed
 		while _acc >= BrickGame.STEP and freeze <= 0.0:
 			_acc -= BrickGame.STEP
-			if auto and g.state != "clear" and g.state != "fail":
+			if auto:
 				g.auto()
 			g.events.clear()
 			g.step()
@@ -177,7 +173,7 @@ func _on_event(e: Dictionary) -> void:
 			var col := Color("e9dcbc") if e.side == "me" else Color("ff4a4a")
 			fx.burst(r.get_center(), col, 16, 320.0, 6.0)
 			fx.burst(r.get_center(), Color.WHITE, 5, 420.0, 3.0)
-			if e.side == "me":
+			if true:
 				sfx.play("break", _pitch())
 				shake = maxf(shake, _feel("shake_rook") if e.kind == "R" or e.kind == "Q" else _feel("shake_break"))
 				_stop(_feel("hitstop_break"))
@@ -189,12 +185,17 @@ func _on_event(e: Dictionary) -> void:
 				fx.pop(pos + Vector2(0, 18), "×%.1f" % e.mult, Color("ff9a3d"), 13, 0.7)
 			fx.burst(pos, MONEY, 6 if big else 3, 260.0, 3.0)
 		"no_pay":
-			fx.pop(pos, "돈 없음", Color("ff6a6a"), 14, 0.8)
-		"king_lost":
-			sfx.play("mate")
-			shake = maxf(shake, 14.0)
-			red = 1.0
-			fx.pop(pos, "킹이 깨짐! −%d" % e.lost, Color("ff4a4a"), 24, 1.4)
+			fx.pop(pos + Vector2(0, 16), "돈 없음", Color("ff6a6a"), 14, 0.8)
+		"captured":
+			fx.burst(pos, Color("e9dcbc"), 14, 300.0, 5.0)
+			fx.ring(pos, Color("ff3b3b"), 50.0, 0.35)
+			fx.pop(pos + Vector2(0, -20), "상대 %s에게 잡힘!" % NAME[e.by], Color("ff5a5a"), 16, 1.0)
+			sfx.play("stung")
+			shake = maxf(shake, _feel("shake_foe") * 0.6)
+			red = maxf(red, 0.4)
+		"foe_move":
+			fx.line(e.from, e.to, Color(1, 0.25, 0.25, 0.7), 4.0, 0.35)
+			_sound("jump", 0.7, -6.0)
 		"splash":
 			for c in e.cells:
 				fx.line(pos, _cell_c(c), Color(MONEY, 0.8), 4.0, 0.25)
@@ -203,36 +204,23 @@ func _on_event(e: Dictionary) -> void:
 			elif e.kind == "Q":
 				fx.ring(pos, MONEY, 80.0, 0.35)
 				sfx.play("burst")
-		"foe_attack":
-			for c in e.cells:
-				fx.line(pos, _cell_c(c), Color("ff3b3b"), 6.0, 0.45)
-			fx.ring(pos, Color("ff3b3b"), 70.0, 0.4)
-			fx.pop(pos + Vector2(0, -24), "상대 %s 공격!" % NAME[e.kind], Color("ff5a5a"), 18, 1.0)
-			sfx.play("stung")
-			sfx.play("king", 0.8)
-			shake = maxf(shake, _feel("shake_foe"))
-			red = maxf(red, 0.6)
-			_stop(_feel("hitstop_foe"))
 		"collect":
 			sfx.play("pick", 1.4)
 			fx.ring(pos, Color.WHITE, 36.0, 0.3)
 			fx.pop(pos + Vector2(0, -18), "+1 공", Color.WHITE, 18)
-		"pawn_move":
-			fx.line(e.from, e.to, Color(1, 1, 1, 0.3), 3.0, 0.3)
-		"promote":
-			sfx.play("promote")
-			fx.ring(pos, MONEY, 70.0, 0.5)
-			fx.pop(pos + Vector2(0, -26), "승급! 퀸 (9)", MONEY, 18, 1.2)
 		"turn":
 			sfx.play("paddle", 0.8)
-		"clear":
-			sfx.play("win")
-			_stop(_feel("hitstop_win"))
-			shake = maxf(shake, 10.0)
-			fx.burst(Vector2(g.W * 0.5, g.H * 0.4), MONEY, 60, 560.0, 8.0)
-		"fail":
+		"tribute":
+			sfx.play("win", 0.8)
+			shake = maxf(shake, 6.0)
+			fx.pop(Vector2(g.W * 0.5, g.H * 0.45), "상납금 −%d" % e.amount, MONEY, 34, 1.6)
+			fx.burst(Vector2(g.W * 0.5, g.H * 0.45), MONEY, 30, 420.0, 6.0)
+		"reach":
+			fx.ring(pos, Color("ff3b3b"), 120.0, 0.6)
+		"over":
 			sfx.play("mate")
-			shake = maxf(shake, 10.0)
+			_stop(_feel("hitstop_win"))
+			shake = maxf(shake, 14.0)
 			red = 1.0
 
 func _draw() -> void:

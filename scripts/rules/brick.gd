@@ -1,9 +1,9 @@
 class_name BrickGame
 extends RefCounted
-## 체스 벽돌깨기 시범판 규칙 (12-02 셋째판: 벽돌 = 내 기물 · 부수면 돈). 화면 없음 · 결정적 (시드 RNG · 고정 걸음).
-## 한 판: 내 군대 + 상대 기물 몇 개가 랜덤으로 깔림 → turns 턴 동안 공을 쏨 (탄 퍼짐) → 내 기물을 부수면 값 × 콤보 배수 돈.
-## 상대 기물을 부수면 공격 칸의 내 벽돌에 피해 (그렇게 깨진 건 돈 없음). 판 끝에 할당량을 못 채우면 짐.
-## 벽돌 반응 · 배치 · 폰 행진은 brick_react.gd.
+## 체스 벽돌깨기 시범판 규칙 (12-02 넷째판: 내려오는 버티기 + 상납금). 화면 없음 · 결정적 (시드 RNG · 고정 걸음).
+## 한 판 = 한 번 쏘기 (공 여러 개, 탄 퍼짐). 공이 다 돌아오면 적은 체스처럼 바닥 쪽으로 · 내 기물은 한 칸 내려옴 · 새 줄.
+## 어떤 기물이든 맨 아래 줄에 닿으면 게임오버. 아군 · 적 모두 부수면 돈 (값 × 콤보 배수). 적이 잡아먹은 내 기물은 돈 없음.
+## tribute every 판마다 상납금 (모은 돈에서, 못 내면 끝). 움직임 · 새 줄 · 연쇄는 brick_react.gd.
 
 const STEP := 1.0 / 120.0
 
@@ -25,17 +25,16 @@ var to_fire := 0
 var launch_x := 210.0
 var next_x := -1.0
 var aim_deg := 90.0
-var state := "aim"  # aim · fire · clear (할당량 채움) · fail
-var round_no := 1
-var turns_left := 5
-var quota := 40
-var earned := 0  # 이번 판
-var bank := 0  # 모은 돈 (상점용, 아직 안 씀)
-var breaks := 0  # 이번 턴에 깬 내 기물 (콤보 배수)
-var combo := 0  # 이번 턴에 맞힌 수 (소리 · 글)
+var state := "aim"  # aim · fire · over
+var why := ""  # 게임오버 까닭: bottom · tribute
+var level := 1
+var bank := 0  # 모은 돈
+var tribute := 40
+var paid := 0  # 낸 상납금 합
+var breaks := 0  # 이번 판 깬 기물 (콤보 배수)
+var combo := 0
 var best_combo := 0
 var broken := 0
-var king_lost := false
 var time := 0.0
 var turn_time := 0.0
 var events: Array[Dictionary] = []
@@ -54,35 +53,22 @@ func _init(seed_v: int = 1, setup: bool = true) -> void:
 	radius = num("ball", "radius", 7.0)
 	ball_count = num("ball", "count", 10)
 	spread = num("ball", "spread", 7.0)
+	tribute = num("tribute", "amount", 40)
 	W = cols * cell
 	H = rows * cell
 	floor_y = H - float(num("field", "floor_gap", 12.0))
 	launch_x = W * 0.5
 	if setup:
-		start_round()
+		for i in int(num("field", "start_rows", 3)):
+			if i > 0:
+				for b in bricks:
+					b.r += 1
+				for p in pickups:
+					p.r += 1
+			BrickReact.spawn_row(self)
 
 func num(sec: String, key: String, def: Variant) -> Variant:
 	return cfg.get_value(sec, key, def)
-
-func start_round() -> void:
-	bricks.clear()
-	pickups.clear()
-	balls.clear()
-	earned = 0
-	king_lost = false
-	turns_left = int(num("round", "turns", 5))
-	quota = ceili(float(num("round", "quota", 40)) * pow(float(num("round", "quota_grow", 1.5)), round_no - 1))
-	launch_x = W * 0.5
-	BrickReact.deal(self)
-	state = "aim"
-	emit("round", {"round": round_no, "quota": quota})
-
-## 할당량을 채운 뒤 다음 판 (상점은 아직: 부서진 기물은 그대로 돌아옴)
-func next_round() -> void:
-	if state != "clear":
-		return
-	round_no += 1
-	start_round()
 
 func add_brick(kind: String, side: String, c: int, r: int, hp: int) -> Dictionary:
 	var b := {"id": _next_id, "kind": kind, "side": side, "c": c, "r": r, "w": 1, "h": 1, "hp": hp, "max": hp}
@@ -95,7 +81,7 @@ func rect_of(b: Dictionary) -> Rect2:
 
 func brick_at(c: int, r: int) -> Dictionary:
 	for b in bricks:
-		if c >= b.c and c < b.c + b.w and r >= b.r and r < b.r + b.h:
+		if c == b.c and r == b.r:
 			return b
 	return {}
 
@@ -105,11 +91,16 @@ func pickup_at(c: int, r: int) -> Dictionary:
 			return p
 	return {}
 
-func cell_free(c: int, r: int) -> bool:
-	return c >= 0 and c < cols and r >= 0 and r < rows and brick_at(c, r).is_empty() and pickup_at(c, r).is_empty()
+func inside(c: int, r: int) -> bool:
+	return c >= 0 and c < cols and r >= 0 and r < rows
 
-func mine_left() -> int:
-	return bricks.filter(func(b: Dictionary) -> bool: return b.side == "me" and b.kind != "K").size()
+func cell_free(c: int, r: int) -> bool:
+	return inside(c, r) and brick_at(c, r).is_empty() and pickup_at(c, r).is_empty()
+
+## 다음 상납까지 남은 판 (0 = 이번 판 끝에 냄)
+func tribute_in() -> int:
+	var every := int(num("tribute", "every", 5))
+	return (every - level % every) % every
 
 func emit(t: String, d: Dictionary = {}) -> void:
 	d["t"] = t
@@ -120,27 +111,19 @@ func aim_dir(deg: float) -> Vector2:
 	return Vector2(cos(deg_to_rad(d)), -sin(deg_to_rad(d)))
 
 func mult() -> float:
-	return minf(1.0 + breaks * float(num("combo", "per_break", 0.2)), float(num("combo", "max", 4.0)))
+	return minf(1.0 + breaks * float(num("money", "per_break", 0.2)), float(num("money", "max_mult", 4.0)))
 
-## 내 기물이 깨졌을 때 돈 (paid = 내 공 · 내 기물 연쇄로 깸. 상대 공격으로 깨지면 false)
-func pay(b: Dictionary, paid: bool) -> void:
-	if b.side != "me":
-		return
-	if b.kind == "K":
-		king_lost = true
-		var before := earned
-		earned = floori(earned * float(num("mine", "king_penalty", 0.5)))
-		emit("king_lost", {"pos": rect_of(b).get_center(), "lost": before - earned})
-		return
-	if not paid:
+## 기물이 깨졌을 때 돈 (paid = 내 공 · 연쇄로 깸. 적에게 잡아먹힌 내 기물은 false)
+func pay(b: Dictionary, ok: bool) -> void:
+	if not ok:
 		emit("no_pay", {"pos": rect_of(b).get_center(), "kind": b.kind})
 		return
-	var val: Dictionary = num("mine", "value", {})
+	var val: Dictionary = num("money", "value", {})
 	var m := mult()
 	breaks += 1
 	var gain := ceili(int(val.get(b.kind, 1)) * m)
-	earned += gain
-	emit("money", {"pos": rect_of(b).get_center(), "gain": gain, "mult": m, "kind": b.kind})
+	bank += gain
+	emit("money", {"pos": rect_of(b).get_center(), "gain": gain, "mult": m, "kind": b.kind, "side": b.side})
 
 # ---------- 쏘기 ----------
 
@@ -159,7 +142,6 @@ func fire(deg: float) -> void:
 
 func _spawn_ball() -> void:
 	to_fire -= 1
-	# 탄 퍼짐: 공마다 겨눈 방향에서 조금씩 흩어짐
 	var a := aim_deg + rng.randf_range(-spread, spread)
 	balls.append({"pos": Vector2(launch_x, floor_y), "vel": aim_dir(a) * speed(), "done": false})
 	emit("launch")
@@ -221,7 +203,6 @@ func _walls(b: Dictionary) -> void:
 		b.vel.y = absf(b.vel.y)
 		emit("wall", {"pos": b.pos})
 
-## 너무 눕게 날면 끝없이 오가므로 세로 속도를 조금 줌
 func _fix_flat(b: Dictionary) -> void:
 	var m := speed() * float(num("ball", "min_vy", 0.12))
 	if absf(b.vel.y) < m:
@@ -277,28 +258,28 @@ func _end_turn() -> void:
 	balls.clear()
 	if next_x >= 0.0:
 		launch_x = clampf(next_x, radius, W - radius)
-	turns_left -= 1
-	emit("turn_end", {"earned": earned, "breaks": breaks})
-	if earned >= quota:
-		_finish(true)
-		return
-	if turns_left <= 0 or mine_left() == 0:
-		_finish(false)
-		return
-	BrickReact.march(self)
-	state = "aim"
-	emit("turn", {"left": turns_left})
+	emit("turn_end", {"breaks": breaks})
+	# 상납 (이 판이 상납 판이면)
+	if tribute_in() == 0:
+		if bank < tribute:
+			_over("tribute")
+			return
+		bank -= tribute
+		paid += tribute
+		emit("tribute", {"amount": tribute})
+		tribute = ceili(tribute * float(num("tribute", "grow", 1.4)))
+	level += 1
+	BrickReact.advance(self)
+	if state == "fire":
+		state = "aim"
+		emit("turn", {"level": level})
 
-func _finish(ok: bool) -> void:
-	if ok:
-		bank += earned
-		state = "clear"
-		emit("clear", {"earned": earned, "quota": quota})
-	else:
-		state = "fail"
-		emit("fail", {"earned": earned, "quota": quota})
+func _over(reason: String) -> void:
+	state = "over"
+	why = reason
+	emit("over", {"why": reason})
 
-## 이번 턴 공을 모두 바닥으로 (화면의 "거둬들이기")
+## 이번 판 공을 모두 바닥으로 (화면의 "거둬들이기")
 func recall() -> void:
 	if state != "fire":
 		return
@@ -310,17 +291,17 @@ func recall() -> void:
 				next_x = b.pos.x
 	_end_turn()
 
-## 자동 조종 (시험 · 화면 찍기): 내 기물이 많은 쪽 · 아무 데나
+## 자동 조종 (시험 · 화면 찍기): 가장 아래 적 → 가장 아래 기물 → 아무 데나
 func auto() -> void:
-	if state == "clear":
-		next_round()
-		return
 	if state != "aim":
 		return
 	var deg := _auto_rng.randf_range(25.0, 155.0)
-	var mine := bricks.filter(func(b: Dictionary) -> bool: return b.side == "me" and b.kind != "K")
-	if not mine.is_empty() and _auto_rng.randf() < 0.6:
-		var t: Dictionary = mine[_auto_rng.randi_range(0, mine.size() - 1)]
+	if not bricks.is_empty() and _auto_rng.randf() < 0.7:
+		var t: Dictionary = bricks[0]
+		for b in bricks:
+			var score: int = b.r * 2 + (3 if b.side == "foe" else 0)
+			if score > t.r * 2 + (3 if t.side == "foe" else 0):
+				t = b
 		var d := rect_of(t).get_center() - Vector2(launch_x, floor_y)
-		deg = rad_to_deg(atan2(-d.y, d.x))
+		deg = rad_to_deg(atan2(-d.y, d.x)) + _auto_rng.randf_range(-8.0, 8.0)
 	fire(deg)
