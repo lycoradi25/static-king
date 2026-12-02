@@ -8,6 +8,12 @@ cd "$(dirname "$0")/.."
 out=$("$G" --headless --path . -s res://tests/run_tests.gd 2>&1)
 code=$?
 echo "$out" | grep -E "^(PASS|FAIL|SKIP|RESULT)"
+# 체스 벽돌깨기 시범판 (12-02)
+bk=$("$G" --headless --path . -s res://tests/brick_test.gd 2>&1)
+echo "$bk" | grep -E "^(PASS|FAIL|RESULT)" | sed 's/^RESULT/BRICK/'
+echo "$bk" | grep -q "^FAIL" && code=1
+out="$out
+$bk"
 # 화면 흐름 (상점 · 되돌리기 · 저금 · 튜토리얼)
 flow=$(STATIC_KING_ENGINE=/nonexistent "$G" --headless --path . -s res://tests/flow.gd 2>&1)
 echo "$flow" | grep -E "^(PASS|FAIL|RESULT)" | sed 's/^RESULT/FLOW/'
