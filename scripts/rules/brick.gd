@@ -45,6 +45,7 @@ var _auto_rng := RandomNumberGenerator.new()
 
 var late := false  # 최종장 시험 설정 ([late] 이 덮어씀)
 var start_level := 1
+var no_foe := false
 
 func _init(seed_v: int = 1, setup: bool = true, late_mode: bool = false) -> void:
 	rng.seed = seed_v
@@ -71,7 +72,10 @@ func _init(seed_v: int = 1, setup: bool = true, late_mode: bool = false) -> void
 					b.r += 1
 				for p in pickups:
 					p.r += 1
+			# 처음 깔 때 아래쪽 줄은 내 기물만 (적이 첫 판에 바로 바닥까지 오지 않게) · 적은 맨 위 두 줄에서
+			no_foe = i < int(num("field", "start_rows", 3)) - 2
 			BrickReact.spawn_row(self)
+		no_foe = false
 
 ## 숫자 읽기. 최종장이면 [late] 의 "칸/이름" 이 먼저 (예: row/foe_chance)
 func num(sec: String, key: String, def: Variant) -> Variant:
@@ -301,17 +305,22 @@ func recall() -> void:
 				next_x = b.pos.x
 	_end_turn()
 
-## 자동 조종 (시험 · 화면 찍기): 가장 아래 적 → 가장 아래 기물 → 아무 데나
+## 자동 조종 (시험 · 화면 찍기): 미리 보기에서 가장 깊이 내려올 적 → 가장 아래 기물 → 아무 데나
 func auto() -> void:
 	if state != "aim":
 		return
 	var deg := _auto_rng.randf_range(25.0, 155.0)
-	if not bricks.is_empty() and _auto_rng.randf() < 0.7:
-		var t: Dictionary = bricks[0]
+	if not bricks.is_empty() and _auto_rng.randf() < 0.8:
+		var t: Dictionary = {}
+		var best := -1
 		for b in bricks:
-			var score: int = b.r * 2 + (3 if b.side == "foe" else 0)
-			if score > t.r * 2 + (3 if t.side == "foe" else 0):
+			var deep: int = b.r * 2
+			if b.side == "foe":
+				var to := BrickReact.plan(self, b)
+				deep = (to.y if to != BrickReact.NONE else b.r) * 2 + 3
+			if deep > best:
+				best = deep
 				t = b
 		var d := rect_of(t).get_center() - Vector2(launch_x, floor_y)
-		deg = rad_to_deg(atan2(-d.y, d.x)) + _auto_rng.randf_range(-8.0, 8.0)
+		deg = rad_to_deg(atan2(-d.y, d.x)) + _auto_rng.randf_range(-4.0, 4.0)
 	fire(deg)

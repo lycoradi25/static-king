@@ -15,6 +15,9 @@ func _init() -> void:
 			if g.level > before:
 				turns += 1
 			if g.state == "over" or g.level > 60:
+				for e in g.events:
+					if e.t == "reach":
+						line += "[" + str(e.side) + "]"
 				break
 		line += "%d판%s(돈%d·낸%d·콤보%d·%.1fs) " % [g.level, g.why, g.bank, g.paid, g.best_combo, (Time.get_ticks_msec() - t0) / 1000.0]
 	print(line)

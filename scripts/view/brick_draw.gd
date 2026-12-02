@@ -39,7 +39,7 @@ static func _board(v: BrickView, g: BrickGame, off: Vector2) -> void:
 			var col := LIGHT if (r + c) % 2 == 0 else DARK
 			v.draw_rect(Rect2(off + Vector2(c, r) * g.cell, Vector2(g.cell, g.cell)), col)
 	for c in g.cols:
-		v.draw_string(v.font, off + Vector2((c + 0.5) * g.cell - 4, g.H + 13), "abcdefg"[c], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("c9a978"))
+		v.draw_string(v.font, off + Vector2((c + 0.5) * g.cell - 4, g.H + 13), "abcdefghijkl"[c], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("c9a978"))
 	for r in g.rows:
 		v.draw_string(v.font, off + Vector2(-14, (r + 0.5) * g.cell + 4), str(g.rows - r), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("c9a978"))
 	# 맨 아래 줄 = 쏘는 곳 (어둡게)

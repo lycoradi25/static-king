@@ -209,6 +209,6 @@ static func spawn_row(g: BrickGame) -> void:
 	g.pickups.append({"c": free.pop_back(), "r": 1})
 	var n := mini(free.size(), g.rng.randi_range(int(g.num("row", "min", 2)), int(g.num("row", "max", 4))))
 	for i in n:
-		var side := "foe" if g.rng.randf() < float(g.num("row", "foe_chance", 0.3)) else "me"
+		var side := "foe" if g.rng.randf() < float(g.num("row", "foe_chance", 0.3)) and not g.no_foe else "me"
 		var kind := _pick(g, g.num("row", "foe_weight" if side == "foe" else "mine_weight", {"P": 1}))
 		g.add_brick(kind, side, free[i], 1, _hp(g, side, kind))
