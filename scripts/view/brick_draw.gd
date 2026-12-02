@@ -152,6 +152,12 @@ static func _preview(v: BrickView, g: BrickGame, off: Vector2) -> void:
 		var to: Vector2i = pl[1]
 		if not g.alive(b):
 			continue
+		var cellr := Rect2(off + Vector2(to) * g.cell, Vector2(b.w, b.h) * g.cell).grow(-4.0)
+		var bottom: bool = to.y + b.h >= g.rows
+		if b.w > 1 and to.y - b.r < b.h:
+			# 거대 기물이 제 몸과 겹치게 조금만 움직임 → 새로 들어갈 줄에만 띠 + 아래 화살표 (점선 · 흐린 그림은 안 그림)
+			_big_step(v, g, off, b, to, bottom)
+			continue
 		var a := off + g.rect_of(b).get_center()
 		var z := off + (Vector2(to) + Vector2(b.w, b.h) * 0.5) * g.cell
 		var d := z - a
@@ -159,8 +165,6 @@ static func _preview(v: BrickView, g: BrickGame, off: Vector2) -> void:
 		while t < d.length() - 14.0:
 			v.draw_circle(a + d.normalized() * t, 2.0, Color(1, 0.3, 0.3, 0.55))
 			t += 9.0
-		var cellr := Rect2(off + Vector2(to) * g.cell, Vector2(b.w, b.h) * g.cell).grow(-4.0)
-		var bottom: bool = to.y + b.h >= g.rows
 		v.draw_rect(cellr, Color(1, 0.2, 0.2, 0.35 if bottom else 0.12))
 		v.draw_rect(cellr, Color(1, 0.3, 0.3, 0.6), false, 1.5)
 		var tex := BrickSprites.tex(b.kind, "foe")
@@ -174,6 +178,22 @@ static func _preview(v: BrickView, g: BrickGame, off: Vector2) -> void:
 		if eats:
 			v.draw_line(cellr.position + Vector2(6, 6), cellr.end - Vector2(6, 6), Color("ff3b3b"), 3.0)
 			v.draw_line(Vector2(cellr.end.x - 6, cellr.position.y + 6), Vector2(cellr.position.x + 6, cellr.end.y - 6), Color("ff3b3b"), 3.0)
+
+static func _big_step(v: BrickView, g: BrickGame, off: Vector2, b: Dictionary, to: Vector2i, bottom: bool) -> void:
+	var y0: int = b.r + b.h
+	var band := Rect2(off + Vector2(to.x, y0) * g.cell, Vector2(b.w * g.cell, (to.y + b.h - y0) * g.cell)).grow(-3.0)
+	v.draw_rect(band, Color(1, 0.2, 0.2, 0.35 if bottom else 0.16))
+	v.draw_rect(band, Color(1, 0.3, 0.3, 0.7), false, 2.0)
+	var bob := 3.0 * sin(v._clock * 6.0)
+	for dc in b.w:
+		var cx: float = band.position.x + (dc + 0.5) * g.cell
+		var cy := band.position.y + band.size.y * 0.5 + bob
+		v.draw_colored_polygon(PackedVector2Array([Vector2(cx - 12, cy - 7), Vector2(cx + 12, cy - 7), Vector2(cx, cy + 9)]), Color(1, 0.35, 0.35, 0.8))
+		var o := g.brick_at(to.x + dc, y0)
+		if not o.is_empty() and o.side == "me":
+			var cr := Rect2(off + Vector2(to.x + dc, y0) * g.cell, Vector2(g.cell, g.cell)).grow(-8.0)
+			v.draw_line(cr.position, cr.end, Color("ff3b3b"), 3.0)
+			v.draw_line(Vector2(cr.end.x, cr.position.y), Vector2(cr.position.x, cr.end.y), Color("ff3b3b"), 3.0)
 
 static func _left(v: BrickView, g: BrickGame) -> void:
 	_text(v, Vector2(30, 62), "체스 벽돌깨기", 30, INK)

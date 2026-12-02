@@ -17,6 +17,7 @@ var rings: Array[Dictionary] = []
 var lines: Array[Dictionary] = []
 var chunks: Array[Dictionary] = []
 var banners: Array[Dictionary] = []
+var cells: Array[Dictionary] = []  # 칸 번쩍 (터짐 피해 받은 칸)
 var rng := RandomNumberGenerator.new()
 
 func burst(pos: Vector2, col: Color, n: int, spd: float, size: float = 4.0) -> void:
@@ -54,6 +55,12 @@ func shatter(tex: Texture2D, center: Vector2, scale: float, power: float, from: 
 			chunks.append({"tex": tex, "src": Rect2(Vector2(x, y) * piece, piece), "pos": pos, "vel": vel,
 				"rot": 0.0, "spin": rng.randf_range(-14.0, 14.0), "s": scale, "t": 0.0, "life": rng.randf_range(0.5, 0.9)})
 
+## 칸 하나를 번쩍 (터짐 피해): 처음에 꽉 찬 색 → 테두리만 남고 사라짐
+func cell(rect: Rect2, col: Color, life: float = 0.35) -> void:
+	if cells.size() >= 80:
+		return
+	cells.append({"rect": rect, "col": col, "life": life, "t": 0.0})
+
 ## 가운데 큰 글 (연쇄 · 거대 기물)
 func banner(text: String, col: Color, size: int, life: float = 0.9) -> void:
 	banners.clear()
@@ -88,11 +95,21 @@ func update(dt: float) -> void:
 		ch.pos += ch.vel * dt
 		ch.rot += ch.spin * dt
 	chunks = chunks.filter(func(ch: Dictionary) -> bool: return ch.t < ch.life)
+	for ce in cells:
+		ce.t += dt
+	cells = cells.filter(func(ce: Dictionary) -> bool: return ce.t < ce.life)
 	for bn in banners:
 		bn.t += dt
 	banners = banners.filter(func(bn: Dictionary) -> bool: return bn.t < bn.life)
 
 func draw(c: CanvasItem, off: Vector2, font: Font) -> void:
+	for ce in cells:
+		var kc: float = 1.0 - ce.t / ce.life
+		var r: Rect2 = ce.rect
+		r.position += off
+		var colc: Color = ce.col
+		c.draw_rect(r.grow(2.0 * kc), Color(colc, colc.a * kc * kc * 0.7))
+		c.draw_rect(r.grow(-1.0), Color(colc, colc.a * kc), false, 4.0 * kc + 1.0)
 	for l in lines:
 		var k: float = 1.0 - l.t / l.life
 		var col: Color = l.col

@@ -12,7 +12,7 @@ const ORTHO := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)
 const NONE := Vector2i(-1, -1)
 
 static func damage(g: BrickGame, b: Dictionary, n: int, at: Vector2) -> void:
-	var queue: Array = [[b, n, at]]
+	var queue: Array = [[b, n, at, false]]  # [기물, 피해, 맞은 곳, 터짐 피해인지]
 	while not queue.is_empty():
 		var it: Array = queue.pop_front()
 		var br: Dictionary = it[0]
@@ -21,11 +21,11 @@ static func damage(g: BrickGame, b: Dictionary, n: int, at: Vector2) -> void:
 		br.hp -= int(it[1])
 		var center := g.rect_of(br).get_center()
 		if br.hp > 0:
-			g.emit("hit", {"pos": it[2], "kind": br.kind, "side": br.side, "id": br.id, "center": center})
+			g.emit("hit", {"pos": it[2], "kind": br.kind, "side": br.side, "id": br.id, "center": center, "splash": it[3], "n": it[1], "rect": g.rect_of(br)})
 			continue
 		g.remove_brick(br)
 		g.broken += 1
-		g.emit("break", {"pos": center, "kind": br.kind, "side": br.side, "id": br.id, "rect": g.rect_of(br)})
+		g.emit("break", {"pos": center, "kind": br.kind, "side": br.side, "id": br.id, "rect": g.rect_of(br), "splash": it[3]})
 		g.pay(br, true)
 		if br.side != "me":
 			continue
@@ -37,7 +37,7 @@ static func damage(g: BrickGame, b: Dictionary, n: int, at: Vector2) -> void:
 			var o := g.brick_at(cc.x, cc.y)
 			if not o.is_empty() and not seen.has(o.id):
 				seen[o.id] = true
-				queue.append([o, sp, g.rect_of(o).get_center()])
+				queue.append([o, sp, g.rect_of(o).get_center(), true])
 
 ## 기물 걸음 성분: 나이트 뛰기 · 대각선 · 가로세로 (변형 기물 = 섞음: 아치비숍 A = B+N · 챈슬러 C = R+N · 아마존 Z = Q+N)
 static func leaps(k: String) -> bool:

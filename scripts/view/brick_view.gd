@@ -35,6 +35,7 @@ var _shot := ""
 var _shot_t := 4.0
 var _clock := 0.0
 var shown_money := 0.0
+var _demo := ""  # 시험 화면용 (디버그만): big = 거대 적 룩 한 칸 예고
 
 func _ready() -> void:
 	var args := {}
@@ -49,6 +50,7 @@ func _ready() -> void:
 		_shot = args["shot"]
 		_shot_t = float(args.get("t", "4"))
 		auto = not args.has("aim")
+		_demo = args.get("demo", "")
 	late = bool(BrickGame.new(1, false).cfg.get_value("late", "default_on", true))
 	if args.has("late"):
 		late = args["late"] != "0"
@@ -57,7 +59,13 @@ func _ready() -> void:
 		aim = float(args["aim"])
 
 func _restart() -> void:
-	g = BrickGame.new(seed_v, true, late)
+	g = BrickGame.new(seed_v, _demo == "", late)
+	if _demo == "big":
+		g.add_brick("R", "foe", 2, 3, 120, 2)
+		g.add_brick("P", "me", 3, 5, 20)
+		g.add_brick("Q", "foe", 5, 1, 40, 2)
+		g.add_brick("P", "foe", 6, 3, 20)
+		g.add_brick("R", "me", 1, 8, 30)
 	seed_v += 1
 	fx = BrickFx.new()
 	flash.clear()
@@ -186,6 +194,9 @@ func _on_event(e: Dictionary) -> void:
 			fx.ring(pos, Color(1, 1, 1, 0.6), 18.0, 0.25)
 		"hit":
 			flash[e.id] = 0.1
+			if e.get("splash", false):
+				_splash_hit(e)
+				return
 			fx.burst(pos, Color.WHITE, 1 if g.balls.size() > 30 else 2, 160.0, 2.5)
 			_sound("hit", _pitch(), -2.0)
 			shake = maxf(shake, _feel("shake_hit"))
@@ -211,13 +222,21 @@ func _on_event(e: Dictionary) -> void:
 			fx.line(e.from, e.to, Color(1, 0.25, 0.25, 0.7), 4.0, 0.35)
 			_sound("jump", 0.7, -6.0)
 		"splash":
+			# 터짐이 닿는 칸 모양을 다 보여 줌 (빈 칸은 흐리게) + 굵은 번개 줄 (기물 있는 칸만)
+			var seen := {}
 			for c in e.cells:
-				fx.line(pos, _cell_c(c), Color(MONEY, 0.8), 4.0, 0.25)
-			if e.kind == "R":
-				sfx.play("crack")
-			elif e.kind == "Q":
-				fx.ring(pos, MONEY, 80.0, 0.35)
-				sfx.play("burst")
+				if not g.inside(c.x, c.y) or seen.has(c):
+					continue
+				seen[c] = true
+				var cr := Rect2(Vector2(c) * g.cell, Vector2(g.cell, g.cell))
+				fx.cell(cr, Color(1, 0.75, 0.25, 0.35), 0.3)
+				if not g.brick_at(c.x, c.y).is_empty():
+					fx.line(pos, _cell_c(c), Color(1, 0.55, 0.1, 0.9), 12.0, 0.3)
+					fx.line(pos, _cell_c(c), Color(1, 1, 0.9, 1.0), 4.0, 0.22)
+			fx.ring(pos, Color(1, 0.7, 0.2), 90.0, 0.3, 12.0, true)
+			sfx.play("crack" if e.kind in ["R", "C"] else "burst", 0.9)
+			shake = maxf(shake, 8.0)
+			punch = maxf(punch, 0.02)
 		"collect":
 			sfx.play("pick", 1.4)
 			fx.ring(pos, Color.WHITE, 36.0, 0.3)
@@ -248,6 +267,18 @@ func _on_event(e: Dictionary) -> void:
 			_stop(_feel("hitstop_win"))
 			shake = maxf(shake, 14.0)
 			red = 1.0
+
+## 터짐 피해를 받은 기물: 칸 전체가 주황으로 번쩍 · 불꽃 · 피해 숫자 · 흔들림 (깨지면 break 가 따로 더 터짐)
+func _splash_hit(e: Dictionary) -> void:
+	var r: Rect2 = e.rect
+	var c := r.get_center()
+	fx.cell(r, Color(1, 0.6, 0.15, 1.0), 0.4)
+	fx.burst(c, Color(1, 0.7, 0.2), 10, 340.0, 5.0)
+	fx.burst(c, Color.WHITE, 4, 420.0, 3.0)
+	fx.pop(c + Vector2(0, -6), "-%d" % int(e.n), Color("ff9a3d"), 22, 0.6)
+	_sound("crack", 1.2 + randf() * 0.3, -3.0)
+	shake = maxf(shake, 6.0)
+	_stop(_feel("hitstop_splash"))
 
 ## 기물이 깨짐: 값이 클수록 (룩 · 퀸 · 변형 · 2×2) 더 세게 — 조각 · 충격파 · 번쩍 · 확대 펀치 · 멈춤
 func _on_break(e: Dictionary) -> void:
