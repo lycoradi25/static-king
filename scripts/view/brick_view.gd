@@ -16,6 +16,7 @@ var sfx: BrickSfx
 var font: Font
 var seed_v := 1
 var auto := false
+var late := true  # 최종장 시험 설정 (L 로 바꿈)
 var fast := false
 var aiming := false
 var aim := 90.0
@@ -44,12 +45,15 @@ func _ready() -> void:
 		_shot = args["shot"]
 		_shot_t = float(args.get("t", "4"))
 		auto = not args.has("aim")
+	late = bool(BrickGame.new(1, false).cfg.get_value("late", "default_on", true))
+	if args.has("late"):
+		late = args["late"] != "0"
 	_restart()
 	if args.has("aim"):
 		aim = float(args["aim"])
 
 func _restart() -> void:
-	g = BrickGame.new(seed_v)
+	g = BrickGame.new(seed_v, true, late)
 	seed_v += 1
 	fx = BrickFx.new()
 	flash.clear()
@@ -93,6 +97,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 					g.fire(aim)
 			KEY_R: _restart()
 			KEY_T: auto = not auto
+			KEY_L:
+				late = not late
+				_restart()
 			KEY_F: fast = not fast
 			KEY_X: g.recall()
 

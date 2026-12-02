@@ -17,6 +17,7 @@ func _init() -> void:
 	_foes()
 	_money()
 	_spread()
+	_late()
 	print("RESULT ", "OK" if fails == 0 else "%d FAIL" % fails)
 	quit(1 if fails > 0 else 0)
 
@@ -171,3 +172,8 @@ func _spread() -> void:
 	for b in g.balls:
 		xs[snappedf(rad_to_deg(atan2(-b.vel.y, b.vel.x)), 0.1)] = true
 	check("탄 퍼짐: 같은 조준에도 흩어짐", xs.size() > 3, str(xs.size()))
+
+func _late() -> void:
+	var g := BrickGame.new(1, true, true)
+	check("최종장 설정 = [late] 가 덮어씀 (30판 · 공 70)", g.level == int(g.cfg.get_value("late", "start_level", 30)) and g.ball_count == 70 and g.spread < 2.0)
+	check("최종장 첫 상납은 시작부터 5판 뒤", g.tribute_in() == int(g.num("tribute", "every", 5)) - 1, str(g.tribute_in()))

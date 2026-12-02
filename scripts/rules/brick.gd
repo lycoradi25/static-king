@@ -43,10 +43,16 @@ var _spawn_t := 0.0
 var _next_id := 1
 var _auto_rng := RandomNumberGenerator.new()
 
-func _init(seed_v: int = 1, setup: bool = true) -> void:
+var late := false  # 최종장 시험 설정 ([late] 이 덮어씀)
+var start_level := 1
+
+func _init(seed_v: int = 1, setup: bool = true, late_mode: bool = false) -> void:
 	rng.seed = seed_v
 	_auto_rng.seed = seed_v * 7 + 3
 	cfg.load("res://data/brick.cfg")
+	late = late_mode
+	start_level = int(cfg.get_value("late", "start_level", 30)) if late else 1
+	level = start_level
 	cols = num("field", "cols", 7)
 	rows = num("field", "rows", 11)
 	cell = num("field", "cell", 60.0)
@@ -67,7 +73,10 @@ func _init(seed_v: int = 1, setup: bool = true) -> void:
 					p.r += 1
 			BrickReact.spawn_row(self)
 
+## 숫자 읽기. 최종장이면 [late] 의 "칸/이름" 이 먼저 (예: row/foe_chance)
 func num(sec: String, key: String, def: Variant) -> Variant:
+	if late and cfg.has_section_key("late", sec + "/" + key):
+		return cfg.get_value("late", sec + "/" + key)
 	return cfg.get_value(sec, key, def)
 
 func add_brick(kind: String, side: String, c: int, r: int, hp: int) -> Dictionary:
@@ -100,7 +109,8 @@ func cell_free(c: int, r: int) -> bool:
 ## 다음 상납까지 남은 판 (0 = 이번 판 끝에 냄)
 func tribute_in() -> int:
 	var every := int(num("tribute", "every", 5))
-	return (every - level % every) % every
+	var n := level - start_level + 1
+	return (every - n % every) % every
 
 func emit(t: String, d: Dictionary = {}) -> void:
 	d["t"] = t
