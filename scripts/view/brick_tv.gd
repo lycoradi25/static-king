@@ -37,6 +37,11 @@ func _process(_dt: float) -> void:
 	var mat := box.material as ShaderMaterial
 	# 크게 터질 때 화면이 살짝 지지직
 	mat.set_shader_parameter("noise_amt", clampf(view.shake / 80.0, 0.0, 0.08))
+	# 크게 터지면 화면이 살짝 튀어나옴 (확대 펀치) + 색 번짐
+	mat.set_shader_parameter("aberr", 0.8 + view.punch * 60.0)
+	var k := 1.0 + view.punch
+	box.scale = SCREEN.size / Vector2(1280, 720) * k
+	box.position = SCREEN.get_center() - SCREEN.size * k * 0.5
 	queue_redraw()
 
 func _draw() -> void:

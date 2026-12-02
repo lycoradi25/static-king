@@ -6,7 +6,7 @@ extends Node2D
 ## 시험용 (디버그 빌드만): -- --shot=out/a.png --t=4 --seed=3 [--aim=70 = 겨누는 모습만]
 
 const OFF := Vector2(430, 30)
-const NAME := {"P": "폰", "N": "나이트", "B": "비숍", "R": "룩", "Q": "퀸", "K": "킹"}
+const NAME := {"P": "폰", "N": "나이트", "B": "비숍", "R": "룩", "Q": "퀸", "K": "킹", "A": "아치비숍", "C": "챈슬러", "Z": "아마존"}
 const MONEY := Color("ffd34d")
 
 var tv: Node2D
@@ -26,6 +26,10 @@ var _since_stop := 1.0
 var shake := 0.0
 var flash := {}
 var red := 0.0
+var white := 0.0  # 판 전체 번쩍 (크게 터질 때)
+var punch := 0.0  # 화면 확대 펀치 (brick_tv.gd 가 씀)
+var plans: Array = []  # 적 미리 보기 [기물, 갈 칸] (판 모양이 바뀔 때만 다시 계산 → 렉 줄이기)
+var _plan_ver := -1
 var _snd := 0
 var _shot := ""
 var _shot_t := 4.0
@@ -113,6 +117,8 @@ func _process(dt: float) -> void:
 		aim = clampf(aim + mv * 70.0 * dt, 8.0, 172.0)
 	shake = maxf(0.0, shake - dt * 30.0) * pow(0.03, dt)
 	red = maxf(0.0, red - dt * 2.0)
+	white = maxf(0.0, white - dt * 5.0)
+	punch = maxf(0.0, punch - dt * 0.35) * pow(0.02, dt)
 	shown_money = move_toward(shown_money, g.bank, maxf(20.0, absf(g.bank - shown_money) * 6.0) * dt)
 	for id in flash.keys():
 		flash[id] -= dt
@@ -135,6 +141,14 @@ func _process(dt: float) -> void:
 			g.step()
 			for e in g.events:
 				_on_event(e)
+	if g.version != _plan_ver:
+		_plan_ver = g.version
+		plans.clear()
+		for b in g.bricks:
+			if b.side == "foe":
+				var to := BrickReact.plan(g, b)
+				if to != BrickReact.NONE:
+					plans.append([b, to])
 	queue_redraw()
 	if _shot != "" and _clock >= _shot_t:
 		var path := _shot
@@ -172,18 +186,11 @@ func _on_event(e: Dictionary) -> void:
 			fx.ring(pos, Color(1, 1, 1, 0.6), 18.0, 0.25)
 		"hit":
 			flash[e.id] = 0.1
-			fx.burst(pos, Color.WHITE, 2, 160.0, 2.5)
+			fx.burst(pos, Color.WHITE, 1 if g.balls.size() > 30 else 2, 160.0, 2.5)
 			_sound("hit", _pitch(), -2.0)
 			shake = maxf(shake, _feel("shake_hit"))
 		"break":
-			var r: Rect2 = e.rect
-			var col := Color("e9dcbc") if e.side == "me" else Color("ff4a4a")
-			fx.burst(r.get_center(), col, 16, 320.0, 6.0)
-			fx.burst(r.get_center(), Color.WHITE, 5, 420.0, 3.0)
-			if true:
-				sfx.play("break", _pitch())
-				shake = maxf(shake, _feel("shake_rook") if e.kind == "R" or e.kind == "Q" else _feel("shake_break"))
-				_stop(_feel("hitstop_break"))
+			_on_break(e)
 		"money":
 			_sound("pick", 1.2 + minf(e.mult, 4.0) * 0.15, -2.0)
 			var big: bool = e.gain >= 5
@@ -222,6 +229,18 @@ func _on_event(e: Dictionary) -> void:
 			shake = maxf(shake, 6.0)
 			fx.pop(Vector2(g.W * 0.5, g.H * 0.45), "상납금 −%d" % e.amount, MONEY, 34, 1.6)
 			fx.burst(Vector2(g.W * 0.5, g.H * 0.45), MONEY, 30, 420.0, 6.0)
+		"chain":
+			var n: int = e.n
+			var hot := Color("fff1b0").lerp(Color("ff4a2a"), clampf(n / 50.0, 0.0, 1.0))
+			fx.banner("%d 연쇄!" % n, hot, 40 + mini(n, 60) / 2, 0.8)
+			sfx.play("win", 1.0 + minf(n / 60.0, 0.8), -4.0)
+			punch = maxf(punch, 0.025)
+			shake = maxf(shake, 5.0)
+		"big_arrive":
+			fx.banner("거대 %s 등장!" % NAME.get(e.kind, ""), Color("ff6a5a") if e.side == "foe" else Color("fff1b0"), 34, 1.1)
+			fx.ring(pos, Color("ff3b3b") if e.side == "foe" else Color.WHITE, 140.0, 0.5, 10.0)
+			sfx.play("crack", 0.6)
+			shake = maxf(shake, 9.0)
 		"reach":
 			fx.ring(pos, Color("ff3b3b"), 120.0, 0.6)
 		"over":
@@ -229,6 +248,33 @@ func _on_event(e: Dictionary) -> void:
 			_stop(_feel("hitstop_win"))
 			shake = maxf(shake, 14.0)
 			red = 1.0
+
+## 기물이 깨짐: 값이 클수록 (룩 · 퀸 · 변형 · 2×2) 더 세게 — 조각 · 충격파 · 번쩍 · 확대 펀치 · 멈춤
+func _on_break(e: Dictionary) -> void:
+	var r: Rect2 = e.rect
+	var c := r.get_center()
+	var big := r.size.x > g.cell * 1.5
+	var val := int((g.num("money", "value", {}) as Dictionary).get(e.kind, 1)) * (int(g.num("big", "value_mult", 4)) if big else 1)
+	var power := clampf(val / 9.0, 0.15, 1.0)
+	var foe: bool = e.side == "foe"
+	var col := Color("ff4a4a") if foe else Color("f3e6c4")
+	var tex := BrickSprites.tex(e.kind, "foe" if foe else "me")
+	fx.shatter(tex, c + Vector2(0, -3), 3.0 * (2.0 if big else 1.0) * (g.cell / 60.0), 260.0 + 340.0 * power + (300.0 if big else 0.0), c + Vector2(0, 14))
+	fx.ring(c, Color.WHITE, (40.0 + 50.0 * power) * (2.0 if big else 1.0), 0.22, 6.0 + 10.0 * power, true)
+	fx.ring(c, col, (60.0 + 70.0 * power) * (2.2 if big else 1.0), 0.4, 4.0 + 8.0 * power)
+	fx.burst(c, col, int(10 + 18 * power) * (2 if big else 1), 300.0 + 260.0 * power, 6.0)
+	fx.burst(c, Color.WHITE, int(4 + 6 * power), 520.0, 3.0)
+	sfx.play("break", _pitch())
+	if power >= 0.5 or big:
+		sfx.play("burst", 1.1 - power * 0.3)
+		white = maxf(white, 0.2 + 0.4 * power + (0.3 if big else 0.0))
+	shake = maxf(shake, _feel("shake_break") + _feel("shake_rook") * power + (8.0 if big else 0.0))
+	punch = maxf(punch, 0.008 + 0.022 * power + (0.04 if big else 0.0))
+	if big:
+		fx.banner("거대 %s 격파!" % NAME.get(e.kind, ""), BrickView.MONEY, 38, 1.0)
+		_stop(_feel("hitstop_big"))
+	else:
+		_stop(_feel("hitstop_break") * (1.0 + power))
 
 func _draw() -> void:
 	BrickDraw.all(self)

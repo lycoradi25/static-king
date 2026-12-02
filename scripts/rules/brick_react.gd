@@ -16,14 +16,14 @@ static func damage(g: BrickGame, b: Dictionary, n: int, at: Vector2) -> void:
 	while not queue.is_empty():
 		var it: Array = queue.pop_front()
 		var br: Dictionary = it[0]
-		if not g.bricks.has(br):
+		if not g.alive(br):
 			continue
 		br.hp -= int(it[1])
 		var center := g.rect_of(br).get_center()
 		if br.hp > 0:
 			g.emit("hit", {"pos": it[2], "kind": br.kind, "side": br.side, "id": br.id, "center": center})
 			continue
-		g.bricks.erase(br)
+		g.remove_brick(br)
 		g.broken += 1
 		g.emit("break", {"pos": center, "kind": br.kind, "side": br.side, "id": br.id, "rect": g.rect_of(br)})
 		g.pay(br, true)
@@ -39,72 +39,98 @@ static func damage(g: BrickGame, b: Dictionary, n: int, at: Vector2) -> void:
 				seen[o.id] = true
 				queue.append([o, sp, g.rect_of(o).get_center()])
 
-## 내 기물이 깨질 때 피해 주는 칸
+## 기물 걸음 성분: 나이트 뛰기 · 대각선 · 가로세로 (변형 기물 = 섞음: 아치비숍 A = B+N · 챈슬러 C = R+N · 아마존 Z = Q+N)
+static func leaps(k: String) -> bool:
+	return k in ["N", "A", "C", "Z"]
+
+static func diag(k: String) -> bool:
+	return k in ["B", "Q", "A", "Z", "K"]
+
+static func ortho(k: String) -> bool:
+	return k in ["R", "Q", "C", "Z", "K"]
+
+## 내 기물이 깨질 때 피해 주는 칸 (2×2 = 네 칸 각각 + 둘레 한 바퀴)
 static func splash_cells(g: BrickGame, b: Dictionary) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	var at := Vector2i(b.c, b.r)
-	match b.kind:
-		"P":
-			out = [at + Vector2i(-1, -1), at + Vector2i(1, -1)]
-		"N":
-			for o in KNIGHT:
-				out.append(at + o)
-		"B":
-			for d in DIAG:
-				for k in range(1, int(g.num("mine", "bishop_chain", 3)) + 1):
-					out.append(at + d * k)
-		"R":
-			for c in g.cols:
-				if c != b.c:
-					out.append(Vector2i(c, b.r))
-			for r in g.rows:
-				if r != b.r:
-					out.append(Vector2i(b.c, r))
-		"Q":
-			for d in DIAG + ORTHO:
-				out.append(at + d)
+	for dc in b.w:
+		for dr in b.h:
+			out.append_array(_splash1(g, b.kind, Vector2i(b.c + dc, b.r + dr)))
+	if b.w > 1:
+		for c in range(b.c - 1, b.c + b.w + 1):
+			for r in range(b.r - 1, b.r + b.h + 1):
+				out.append(Vector2i(c, r))
+	return out
+
+static func _splash1(g: BrickGame, k: String, at: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if k == "P":
+		return [at + Vector2i(-1, -1), at + Vector2i(1, -1)]
+	if leaps(k):
+		for o in KNIGHT:
+			out.append(at + o)
+	if k == "Q" or k == "Z":
+		for d in DIAG + ORTHO:
+			out.append(at + d)
+		return out
+	if diag(k):
+		for d in DIAG:
+			for i in range(1, int(g.num("mine", "bishop_chain", 3)) + 1):
+				out.append(at + d * i)
+	if ortho(k):
+		for c in g.cols:
+			if c != at.x:
+				out.append(Vector2i(c, at.y))
+		for r in g.rows:
+			if r != at.y:
+				out.append(Vector2i(at.x, r))
 	return out
 
 # ---------- 적의 다음 수 ----------
 
-## 적 기물이 이번에 갈 칸 (바닥 쪽으로 가장 멀리 · 같으면 잡기 · 가운데 쪽 · 왼쪽). 못 가면 NONE.
+## 적 기물이 이번에 갈 칸 (왼쪽 위 칸). 바닥 쪽으로 가장 멀리 · 같으면 잡기 · 가운데 쪽 · 왼쪽. 못 가면 NONE.
+## 2×2 거대 기물은 한 칸씩만 아래로 (밑 두 칸이 비었거나 내 기물이면 잡아먹음).
 ## 화면이 미리 보기에 같은 함수를 씀 → 보이는 것 = 실제로 가는 곳.
 static func plan(g: BrickGame, b: Dictionary) -> Vector2i:
 	var at := Vector2i(b.c, b.r)
+	if b.w > 1:
+		for dc in b.w:
+			var below := Vector2i(b.c + dc, b.r + b.h)
+			if not g.inside(below.x, below.y) or not (_empty(g, below) or _mine(g, below)):
+				return NONE
+		return at + Vector2i(0, 1)
 	var opts: Array[Vector2i] = []
 	var maxm: Dictionary = g.num("foe", "max_move", {})
-	match b.kind:
-		"P":
-			if _empty(g, at + Vector2i(0, 1)):
-				opts.append(at + Vector2i(0, 1))
-			for dx in [-1, 1]:
-				var t: Vector2i = at + Vector2i(dx, 1)
-				if _mine(g, t):
-					opts.append(t)
-		"N":
+	if b.kind == "P":
+		if _empty(g, at + Vector2i(0, 1)):
+			opts.append(at + Vector2i(0, 1))
+		for dx in [-1, 1]:
+			var t: Vector2i = at + Vector2i(dx, 1)
+			if _mine(g, t):
+				opts.append(t)
+	else:
+		if leaps(b.kind):
 			for o in KNIGHT:
 				var t2: Vector2i = at + o
 				if o.y > 0 and g.inside(t2.x, t2.y) and (_empty(g, t2) or _mine(g, t2)):
 					opts.append(t2)
-		_:
-			var dirs: Array = []
-			if b.kind == "B" or b.kind == "Q" or b.kind == "K":
-				dirs += [Vector2i(1, 1), Vector2i(-1, 1)]
-			if b.kind == "R" or b.kind == "Q" or b.kind == "K":
-				dirs.append(Vector2i(0, 1))
-			var lim := 1 if b.kind == "K" else int(maxm.get(b.kind, 4))
-			for d in dirs:
-				var p: Vector2i = at
-				for k in lim:
-					p += d
-					if not g.inside(p.x, p.y):
-						break
-					if _mine(g, p):
-						opts.append(p)
-						break
-					if not _empty(g, p):
-						break
+		var dirs: Array = []
+		if diag(b.kind):
+			dirs += [Vector2i(1, 1), Vector2i(-1, 1)]
+		if ortho(b.kind):
+			dirs.append(Vector2i(0, 1))
+		var lim := 1 if b.kind == "K" else int(maxm.get(b.kind, 4))
+		for d in dirs:
+			var p: Vector2i = at
+			for i in lim:
+				p += d
+				if not g.inside(p.x, p.y):
+					break
+				if _mine(g, p):
 					opts.append(p)
+					break
+				if not _empty(g, p):
+					break
+				opts.append(p)
 	if opts.is_empty():
 		return NONE
 	var best: Vector2i = opts[0]
@@ -139,48 +165,80 @@ static func _mine(g: BrickGame, p: Vector2i) -> bool:
 static func advance(g: BrickGame) -> void:
 	# 1) 적: 아래쪽 기물부터 체스 걸음으로
 	var foes := g.bricks.filter(func(b: Dictionary) -> bool: return b.side == "foe")
-	foes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.r > b.r)
+	foes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.r + a.h > b.r + b.h)
 	for f in foes:
-		if not g.bricks.has(f):
+		if not g.alive(f):
 			continue
 		var to := plan(g, f)
 		if to == NONE:
 			continue
 		var from := g.rect_of(f).get_center()
-		var prey := g.brick_at(to.x, to.y)
-		if not prey.is_empty():
-			g.bricks.erase(prey)
-			g.emit("captured", {"pos": g.rect_of(prey).get_center(), "kind": prey.kind, "by": f.kind})
-			g.pay(prey, false)
-		var pk := g.pickup_at(to.x, to.y)
-		if not pk.is_empty():
-			g.pickups.erase(pk)
+		var ate := false
+		for dc in f.w:
+			for dr in f.h:
+				var cc := Vector2i(to.x + dc, to.y + dr)
+				var prey := g.brick_at(cc.x, cc.y)
+				if not prey.is_empty() and prey.id != f.id and prey.side == "me":
+					g.remove_brick(prey)
+					g.emit("captured", {"pos": g.rect_of(prey).get_center(), "kind": prey.kind, "by": f.kind})
+					g.pay(prey, false)
+					ate = true
+				var pk := g.pickup_at(cc.x, cc.y)
+				if not pk.is_empty():
+					g.pickups.erase(pk)
 		f.c = to.x
 		f.r = to.y
-		g.emit("foe_move", {"from": from, "to": g.rect_of(f).get_center(), "kind": f.kind, "capture": not prey.is_empty()})
+		g.touch()
+		g.emit("foe_move", {"from": from, "to": g.rect_of(f).get_center(), "kind": f.kind, "capture": ate})
 	# 2) 내 기물 · 줍기: 아래쪽부터 한 칸 (막히면 그대로)
 	var mine := g.bricks.filter(func(b: Dictionary) -> bool: return b.side == "me")
-	mine.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.r > b.r)
+	mine.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.r + a.h > b.r + b.h)
 	for m in mine:
-		if g.brick_at(m.c, m.r + 1).is_empty() and g.inside(m.c, m.r + 1):
-			var pk2 := g.pickup_at(m.c, m.r + 1)
-			if not pk2.is_empty():
-				g.pickups.erase(pk2)
+		var ok := g.inside(m.c, m.r + m.h)
+		for dc in m.w:
+			ok = ok and g.brick_at(m.c + dc, m.r + m.h).is_empty()
+		if ok:
+			for dc in m.w:
+				var pk2 := g.pickup_at(m.c + dc, m.r + m.h)
+				if not pk2.is_empty():
+					g.pickups.erase(pk2)
 			m.r += 1
+			g.touch()
 	for p in g.pickups:
 		p.r += 1
 	g.pickups = g.pickups.filter(func(p: Dictionary) -> bool: return p.r < g.rows - 1 and g.brick_at(p.c, p.r).is_empty())
 	# 3) 새 줄 4) 바닥
 	spawn_row(g)
 	for b in g.bricks:
-		if b.r >= g.rows - 1:
+		if b.r + b.h >= g.rows:
 			g.emit("reach", {"pos": g.rect_of(b).get_center(), "side": b.side})
 			g._over("bottom")
 			return
 
 static func _hp(g: BrickGame, side: String, kind: String) -> int:
 	var mult: Dictionary = g.num("mine" if side == "me" else "foe", "hp_mult", {})
-	return maxi(1, ceili((g.level + int(g.num("row", "hp_base", 2))) * float(mult.get(kind, 1.0))))
+	var fm: Dictionary = g.num("fairy", "hp_mult", {})
+	var m: float = mult.get(kind, fm.get(kind, 1.5))
+	return maxi(1, ceili((g.level + int(g.num("row", "hp_base", 2))) * m))
+
+## 2×2 거대 기물: 가끔 맨 위 (0 · 1번 줄) 에 나옴. free 에서 쓴 칸을 뺌
+static func _spawn_big(g: BrickGame, free: Array[int]) -> void:
+	if g.rng.randf() >= float(g.num("big", "chance", 0.0)):
+		return
+	var spots: Array[int] = []
+	for c in free:
+		if free.has(c + 1) and g.cell_free(c, 0) and g.cell_free(c + 1, 0):
+			spots.append(c)
+	if spots.is_empty():
+		return
+	var c0: int = spots[g.rng.randi_range(0, spots.size() - 1)]
+	var side := "foe" if g.rng.randf() < float(g.num("big", "foe_chance", 0.5)) and not g.no_foe else "me"
+	var kind := _pick(g, g.num("big", "weight", {"R": 1}))
+	var hp := ceili(_hp(g, side, kind) * float(g.num("big", "hp_mult", 4.0)))
+	g.add_brick(kind, side, c0, 0, hp, 2)
+	free.erase(c0)
+	free.erase(c0 + 1)
+	g.emit("big_arrive", {"pos": g.rect_of(g.bricks.back()).get_center(), "side": side, "kind": kind})
 
 static func _pick(g: BrickGame, w: Dictionary) -> String:
 	var total := 0
@@ -206,9 +264,14 @@ static func spawn_row(g: BrickGame) -> void:
 		free[j] = t
 	if free.is_empty():
 		return
+	_spawn_big(g, free)
+	if free.is_empty():
+		return
 	g.pickups.append({"c": free.pop_back(), "r": 1})
 	var n := mini(free.size(), g.rng.randi_range(int(g.num("row", "min", 2)), int(g.num("row", "max", 4))))
 	for i in n:
 		var side := "foe" if g.rng.randf() < float(g.num("row", "foe_chance", 0.3)) and not g.no_foe else "me"
 		var kind := _pick(g, g.num("row", "foe_weight" if side == "foe" else "mine_weight", {"P": 1}))
+		if g.rng.randf() < float(g.num("fairy", "chance", 0.0)):
+			kind = _pick(g, g.num("fairy", "weight", {"A": 1}))
 		g.add_brick(kind, side, free[i], 1, _hp(g, side, kind))

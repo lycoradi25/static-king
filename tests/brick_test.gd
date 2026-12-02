@@ -18,6 +18,8 @@ func _init() -> void:
 	_money()
 	_spread()
 	_late()
+	_big()
+	_fairy()
 	print("RESULT ", "OK" if fails == 0 else "%d FAIL" % fails)
 	quit(1 if fails > 0 else 0)
 
@@ -177,3 +179,66 @@ func _late() -> void:
 	var g := BrickGame.new(1, true, true)
 	check("최종장 설정 = [late] 가 덮어씀 (30판 · 공 70)", g.level == int(g.cfg.get_value("late", "start_level", 30)) and g.ball_count == 70 and g.spread < 2.0)
 	check("최종장 첫 상납은 시작부터 5판 뒤", g.tribute_in() == int(g.num("tribute", "every", 5)) - 1, str(g.tribute_in()))
+
+func _big() -> void:
+	var g := empty_game()
+	var big := g.add_brick("R", "foe", 3, 1, 9, 2)
+	check("2×2 = 네 칸을 다 차지", g.brick_at(3, 1) == big and g.brick_at(4, 2) == big and g.brick_at(5, 1).is_empty())
+	var a := g.add_brick("P", "me", 3, 3, 9)
+	var b := g.add_brick("N", "me", 4, 3, 9)
+	check("적 2×2 = 한 칸씩 아래로", BrickReact.plan(g, big) == Vector2i(3, 2))
+	BrickReact.advance(g)
+	check("적 2×2 = 밑의 내 기물 두 칸을 한꺼번에 잡아먹음", not g.bricks.has(a) and not g.bricks.has(b) and big.r == 2 and g.bank == 0)
+	g = empty_game()
+	var wall := g.add_brick("P", "foe", 4, 3, 9)
+	var big2 := g.add_brick("Q", "foe", 3, 1, 9, 2)
+	check("적 2×2 = 밑에 적이 있으면 그대로", BrickReact.plan(g, big2) == BrickReact.NONE and wall.r == 3)
+	g = empty_game()
+	var mb := g.add_brick("B", "me", 2, 2, 9, 2)
+	BrickReact.advance(g)
+	check("내 2×2 = 한 칸 내려옴", mb.r == 3)
+	g = empty_game()
+	g.add_brick("R", "foe", 3, g.rows - 3, 9, 2)
+	BrickReact.advance(g)
+	check("2×2 가 맨 아래 줄에 닿으면 게임오버", g.state == "over" and g.why == "bottom")
+	g = empty_game()
+	var gr := g.add_brick("R", "me", 3, 5, 1, 2)
+	BrickReact.damage(g, gr, 1, Vector2.ZERO)
+	check("2×2 룩 = 값 × 4 (20원)", g.bank == 5 * int(g.num("big", "value_mult", 4)), str(g.bank))
+	# 공이 2×2 에 맞음
+	g = empty_game()
+	var tgt := g.add_brick("R", "me", 2, 3, 999, 2)
+	g.launch_x = 3.0 * g.cell
+	g.fire(90.0)
+	run_turn(g)
+	check("공이 2×2 에 맞음", tgt.hp < 999, str(tgt.hp))
+
+func _fairy() -> void:
+	var g := empty_game()
+	var z := g.add_brick("Z", "foe", 3, 1, 9)
+	check("적 아마존 (퀸+나이트) = 4칸 아래", BrickReact.plan(g, z) == Vector2i(3, 5))
+	g = empty_game()
+	var ar := g.add_brick("A", "foe", 3, 1, 9)
+	check("적 아치비숍 (비숍+나이트) = 대각선 4칸까지", BrickReact.plan(g, ar).y == 4, str(BrickReact.plan(g, ar)))
+	g = empty_game()
+	var c := g.add_brick("C", "foe", 3, 1, 9)
+	g.add_brick("P", "foe", 3, 2, 9)
+	check("적 챈슬러 (룩+나이트) = 막히면 나이트로 뛰어넘음", BrickReact.plan(g, c).y == 3, str(BrickReact.plan(g, c)))
+	g = empty_game()
+	var mc := g.add_brick("C", "me", 3, 5, 1)
+	var hit1 := g.add_brick("P", "me", 0, 5, 9)
+	var hit2 := g.add_brick("P", "me", 4, 7, 9)
+	BrickReact.damage(g, mc, 1, Vector2.ZERO)
+	check("내 챈슬러가 깨지면 가로세로 + L 칸에 피해", hit1.hp < 9 and hit2.hp < 9)
+	# 최종장에서 거대 · 변형 기물이 실제로 나옴
+	var bigs := 0
+	var fairies := 0
+	for s in range(1, 21):
+		var lg := BrickGame.new(s, true, true)
+		for i in 6:
+			BrickReact.advance(lg)
+		for b in lg.bricks:
+			bigs += 1 if b.w > 1 else 0
+			fairies += 1 if b.kind in ["A", "C", "Z"] else 0
+	print("  최종장 20번 × 6줄: 거대 %d · 변형 %d" % [bigs, fairies])
+	check("최종장에 거대 · 변형 기물이 가끔 나옴", bigs > 0 and fairies > 0)

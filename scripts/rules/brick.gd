@@ -42,6 +42,11 @@ var rng := RandomNumberGenerator.new()
 var _spawn_t := 0.0
 var _next_id := 1
 var _auto_rng := RandomNumberGenerator.new()
+var _live := 0  # 아직 날고 있는 공
+## 칸 지도 (렉 줄이기, 12-03): 칸 → 그 칸을 차지한 기물. 기물이 생기거나 · 없어지거나 · 움직이면 touch() → 다음에 물을 때 다시 만듦
+var _grid: Array = []
+var _dirty := true
+var version := 0  # 판 모양이 바뀔 때마다 +1 (화면이 적 미리 보기를 다시 계산할 때 봄)
 
 var late := false  # 최종장 시험 설정 ([late] 이 덮어씀)
 var start_level := 1
@@ -70,6 +75,7 @@ func _init(seed_v: int = 1, setup: bool = true, late_mode: bool = false) -> void
 			if i > 0:
 				for b in bricks:
 					b.r += 1
+				touch()
 				for p in pickups:
 					p.r += 1
 			# 처음 깔 때 아래쪽 줄은 내 기물만 (적이 첫 판에 바로 바닥까지 오지 않게) · 적은 맨 위 두 줄에서
@@ -83,20 +89,71 @@ func num(sec: String, key: String, def: Variant) -> Variant:
 		return cfg.get_value("late", sec + "/" + key)
 	return cfg.get_value(sec, key, def)
 
-func add_brick(kind: String, side: String, c: int, r: int, hp: int) -> Dictionary:
-	var b := {"id": _next_id, "kind": kind, "side": side, "c": c, "r": r, "w": 1, "h": 1, "hp": hp, "max": hp}
+## size 2 = 2×2 거대 기물 (c, r = 왼쪽 위 칸)
+func add_brick(kind: String, side: String, c: int, r: int, hp: int, size: int = 1) -> Dictionary:
+	var b := {"id": _next_id, "kind": kind, "side": side, "c": c, "r": r, "w": size, "h": size, "hp": hp, "max": hp}
 	_next_id += 1
 	bricks.append(b)
+	touch()
 	return b
+
+func remove_brick(b: Dictionary) -> void:
+	b["dead"] = true
+	bricks.erase(b)
+	touch()
+
+func alive(b: Dictionary) -> bool:
+	return not b.get("dead", false)
+
+## 기물이 움직였거나 생겼거나 없어짐 → 칸 지도를 새로
+func touch() -> void:
+	_dirty = true
+	version += 1
+
+func _rebuild() -> void:
+	_grid.resize(cols * rows)
+	_grid.fill(null)
+	for b in bricks:
+		for dc in b.w:
+			for dr in b.h:
+				var c: int = b.c + dc
+				var r: int = b.r + dr
+				if inside(c, r):
+					_grid[r * cols + c] = b
+	_dirty = false
 
 func rect_of(b: Dictionary) -> Rect2:
 	return Rect2(b.c * cell, b.r * cell, b.w * cell, b.h * cell)
 
 func brick_at(c: int, r: int) -> Dictionary:
-	for b in bricks:
-		if c == b.c and r == b.r:
-			return b
-	return {}
+	if not inside(c, r):
+		return {}
+	if _dirty:
+		_rebuild()
+	var b: Variant = _grid[r * cols + c]
+	return b if b != null else {}
+
+## 공 (p) 과 겹친 기물 중 가운데가 가장 가까운 것. 공이 걸친 칸 (많아야 네 칸) 만 봄
+func ball_hit(p: Vector2) -> Dictionary:
+	var best := {}
+	var best_d := INF
+	var c0 := floori((p.x - radius) / cell)
+	var c1 := floori((p.x + radius) / cell)
+	var r0 := floori((p.y - radius) / cell)
+	var r1 := floori((p.y + radius) / cell)
+	for r in range(r0, r1 + 1):
+		for c in range(c0, c1 + 1):
+			var br := brick_at(c, r)
+			if br.is_empty() or is_same(br, best):
+				continue
+			var rc := rect_of(br)
+			if not _overlap(rc, p):
+				continue
+			var d := rc.get_center().distance_squared_to(p)
+			if d < best_d:
+				best_d = d
+				best = br
+	return best
 
 func pickup_at(c: int, r: int) -> Dictionary:
 	for p in pickups:
@@ -135,9 +192,12 @@ func pay(b: Dictionary, ok: bool) -> void:
 	var val: Dictionary = num("money", "value", {})
 	var m := mult()
 	breaks += 1
-	var gain := ceili(int(val.get(b.kind, 1)) * m)
+	var base := int(val.get(b.kind, 1)) * (int(num("big", "value_mult", 4)) if b.w > 1 else 1)
+	var gain := ceili(base * m)
 	bank += gain
-	emit("money", {"pos": rect_of(b).get_center(), "gain": gain, "mult": m, "kind": b.kind, "side": b.side})
+	emit("money", {"pos": rect_of(b).get_center(), "gain": gain, "mult": m, "kind": b.kind, "side": b.side, "big": b.w > 1})
+	if breaks % 10 == 0:
+		emit("chain", {"n": breaks})
 
 # ---------- 쏘기 ----------
 
@@ -157,6 +217,7 @@ func fire(deg: float) -> void:
 func _spawn_ball() -> void:
 	to_fire -= 1
 	var a := aim_deg + rng.randf_range(-spread, spread)
+	_live += 1
 	balls.append({"pos": Vector2(launch_x, floor_y), "vel": aim_dir(a) * speed(), "done": false})
 	emit("launch")
 
@@ -183,11 +244,12 @@ func step() -> void:
 	for b in balls:
 		if not b.done:
 			_move_ball(b)
-	if to_fire == 0 and balls.all(func(b: Dictionary) -> bool: return b.done):
+	if to_fire == 0 and _live <= 0:
 		_end_turn()
 
 func _move_ball(b: Dictionary) -> void:
-	var n := maxi(1, ceili(speed() * STEP / 3.0))
+	# 잘게 나눠 움직임 (벽돌을 뚫지 않게): 한 번에 공 반지름의 0.8 까지
+	var n := maxi(1, ceili(speed() * STEP / (radius * 0.8)))
 	var sdt := STEP / n
 	for i in n:
 		b.pos += b.vel * sdt
@@ -195,6 +257,7 @@ func _move_ball(b: Dictionary) -> void:
 		if b.pos.y >= floor_y and b.vel.y > 0.0:
 			b.pos.y = floor_y
 			b.done = true
+			_live -= 1
 			if next_x < 0.0:
 				next_x = b.pos.x
 				emit("land", {"pos": b.pos})
@@ -234,16 +297,7 @@ func _pickups(b: Dictionary) -> void:
 
 func _bricks(b: Dictionary) -> void:
 	var p: Vector2 = b.pos
-	var best := {}
-	var best_d := INF
-	for br in bricks:
-		var r := rect_of(br)
-		if not _overlap(r, p):
-			continue
-		var d := r.get_center().distance_squared_to(p)
-		if d < best_d:
-			best_d = d
-			best = br
+	var best := ball_hit(p)
 	if best.is_empty():
 		return
 	var hit: Dictionary = best
@@ -270,6 +324,7 @@ func _overlap(r: Rect2, p: Vector2) -> bool:
 
 func _end_turn() -> void:
 	balls.clear()
+	_live = 0
 	if next_x >= 0.0:
 		launch_x = clampf(next_x, radius, W - radius)
 	emit("turn_end", {"breaks": breaks})

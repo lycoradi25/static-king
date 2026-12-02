@@ -22,6 +22,9 @@ static func all(v: BrickView) -> void:
 		_aim(v, g, off)
 	_balls(v, g, off)
 	v.fx.draw(v, off, v.font)
+	if v.white > 0.0:
+		v.draw_rect(Rect2(off, Vector2(g.W, g.H)), Color(1, 0.97, 0.88, 0.45 * minf(v.white, 1.0)))
+	v.fx.draw_banner(v, off, g.W, g.H, v.font)
 	if v.red > 0.0:
 		v.draw_rect(Rect2(off, Vector2(g.W, g.H)), Color(1, 0.1, 0.1, 0.22 * v.red))
 	_left(v, g)
@@ -55,11 +58,15 @@ static func _brick(v: BrickView, g: BrickGame, off: Vector2, b: Dictionary) -> v
 	if foe:
 		v.draw_rect(r.grow(-2.0), Color(0.75, 0.05, 0.05, 0.28))
 		v.draw_rect(r.grow(-2.0), Color(1, 0.25, 0.25, 0.7), false, 2.0)
+	var k: float = r.size.x / 60.0  # 칸 60 = 1 (2×2 = 2배)
+	if b.w > 1:
+		# 거대 기물 = 금테
+		v.draw_rect(r.grow(-3.0), Color("ffd34d") if not foe else Color("ff6a3d"), false, 3.0)
 	# 그림자
-	v.draw_circle(r.get_center() + Vector2(0, 19), 15.0, Color(0, 0, 0, 0.25))
+	v.draw_circle(r.get_center() + Vector2(0, 19) * k, 15.0 * k, Color(0, 0, 0, 0.25))
 	var pal := "white" if v.flash.has(b.id) else ("foe" if foe else "me")
 	var t := BrickSprites.tex(b.kind, pal)
-	var s := 3.0
+	var s := 3.0 * k
 	var size := Vector2(t.get_size()) * s
 	var at := r.get_center() - size * 0.5 + Vector2(0, -3)
 	v.draw_texture_rect(t, Rect2(at, size), false)
@@ -68,19 +75,19 @@ static func _brick(v: BrickView, g: BrickGame, off: Vector2, b: Dictionary) -> v
 	if lost > 0.0:
 		var n := int(ceil(lost * 3.0))
 		for i in n:
-			var x0 := r.position.x + 16 + i * 12
-			v.draw_polyline([Vector2(x0, r.position.y + 10), Vector2(x0 + 5, r.position.y + 24), Vector2(x0 - 2, r.position.y + 32),
-				Vector2(x0 + 4, r.position.y + 44)], Color(0, 0, 0, 0.6), 2.0)
+			var x0 := r.position.x + (16 + i * 12) * k
+			v.draw_polyline([Vector2(x0, r.position.y + 10 * k), Vector2(x0 + 5 * k, r.position.y + 24 * k), Vector2(x0 - 2 * k, r.position.y + 32 * k),
+				Vector2(x0 + 4 * k, r.position.y + 44 * k)], Color(0, 0, 0, 0.6), 2.0 * k)
 	# 체력 (오른쪽 아래) · 값 (왼쪽 위, 내 기물만)
 	var hs := str(b.hp)
 	var w := v.font.get_string_size(hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var pill := Rect2(r.end.x - w - 9, r.end.y - 17, w + 6, 14)
 	v.draw_rect(pill, Color(0, 0, 0, 0.7))
 	v.draw_string(v.font, pill.position + Vector2(3, 12), hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ff8a8a") if foe else Color.WHITE)
-	var val := int((g.num("money", "value", {}) as Dictionary).get(b.kind, 0))
-	v.draw_circle(r.position + Vector2(10, 10), 7.0, Color("8a6a1a"))
-	v.draw_circle(r.position + Vector2(10, 10), 5.5, BrickView.MONEY)
-	v.draw_string(v.font, r.position + Vector2(7 if val < 10 else 4, 14), str(val), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("3a2a05"))
+	var val := int((g.num("money", "value", {}) as Dictionary).get(b.kind, 0)) * (int(g.num("big", "value_mult", 4)) if b.w > 1 else 1)
+	v.draw_circle(r.position + Vector2(10, 10), 7.0 if val < 10 else 9.0, Color("8a6a1a"))
+	v.draw_circle(r.position + Vector2(10, 10), 5.5 if val < 10 else 7.5, BrickView.MONEY)
+	v.draw_string(v.font, r.position + Vector2(7 if val < 10 else 3, 14), str(val), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("3a2a05"))
 
 static func _pickup(v: BrickView, g: BrickGame, off: Vector2, p: Dictionary) -> void:
 	var c := off + Vector2((p.c + 0.5) * g.cell, (p.r + 0.5) * g.cell)
@@ -96,13 +103,19 @@ static func _balls(v: BrickView, g: BrickGame, off: Vector2) -> void:
 		v.draw_circle(lp, g.radius, Color("fff7e2"))
 		var n := g.ball_count if g.state == "aim" else g.to_fire
 		v.draw_string(v.font, lp + Vector2(12, -8), "×%d" % n, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
+	# 공이 많으면 꼬리 · 빛무리를 빼고 간단히 (렉 줄이기)
+	var many := g.balls.size() > 30
+	var landed := 0
 	for b in g.balls:
 		var p: Vector2 = off + b.pos
 		if b.done:
-			v.draw_circle(p, g.radius * 0.7, Color(1, 1, 1, 0.35))
+			landed += 1
+			if not many or landed < 4:
+				v.draw_circle(p, g.radius * 0.7, Color(1, 1, 1, 0.35))
 			continue
-		v.draw_circle(p - b.vel.normalized() * 7.0, g.radius * 0.8, Color(1, 0.95, 0.8, 0.25))
-		v.draw_circle(p, g.radius + 3.0, Color(1, 0.95, 0.8, 0.25))
+		if not many:
+			v.draw_circle(p - b.vel.normalized() * 7.0, g.radius * 0.8, Color(1, 0.95, 0.8, 0.25))
+			v.draw_circle(p, g.radius + 3.0, Color(1, 0.95, 0.8, 0.25))
 		v.draw_circle(p, g.radius + 1.5, Color("15121c"))
 		v.draw_circle(p, g.radius, Color("fff7e2"))
 
@@ -119,12 +132,7 @@ static func _aim(v: BrickView, g: BrickGame, off: Vector2) -> void:
 		p += d * 3.0
 		if p.x < g.radius or p.x > g.W - g.radius or p.y < g.radius:
 			break
-		var blocked := false
-		for b in g.bricks:
-			if g._overlap(g.rect_of(b), p):
-				blocked = true
-				break
-		if blocked:
+		if not g.ball_hit(p).is_empty():
 			break
 		hit = p
 	var len := start.distance_to(hit)
@@ -139,27 +147,31 @@ static func _text(v: BrickView, at: Vector2, s: String, size: int, col: Color) -
 
 ## 적 기물의 다음 수: 갈 칸에 흐린 그림 + 점선 (잡아먹을 칸은 빨간 X)
 static func _preview(v: BrickView, g: BrickGame, off: Vector2) -> void:
-	for b in g.bricks:
-		if b.side != "foe":
-			continue
-		var to := BrickReact.plan(g, b)
-		if to == BrickReact.NONE:
+	for pl in v.plans:
+		var b: Dictionary = pl[0]
+		var to: Vector2i = pl[1]
+		if not g.alive(b):
 			continue
 		var a := off + g.rect_of(b).get_center()
-		var z := off + (Vector2(to) + Vector2(0.5, 0.5)) * g.cell
+		var z := off + (Vector2(to) + Vector2(b.w, b.h) * 0.5) * g.cell
 		var d := z - a
 		var t := 14.0
 		while t < d.length() - 14.0:
 			v.draw_circle(a + d.normalized() * t, 2.0, Color(1, 0.3, 0.3, 0.55))
 			t += 9.0
-		var cellr := Rect2(off + Vector2(to) * g.cell, Vector2(g.cell, g.cell)).grow(-4.0)
-		var bottom := to.y >= g.rows - 1
+		var cellr := Rect2(off + Vector2(to) * g.cell, Vector2(b.w, b.h) * g.cell).grow(-4.0)
+		var bottom: bool = to.y + b.h >= g.rows
 		v.draw_rect(cellr, Color(1, 0.2, 0.2, 0.35 if bottom else 0.12))
 		v.draw_rect(cellr, Color(1, 0.3, 0.3, 0.6), false, 1.5)
 		var tex := BrickSprites.tex(b.kind, "foe")
-		var sz := Vector2(tex.get_size()) * 2.0
+		var sz := Vector2(tex.get_size()) * 2.0 * float(b.w)
 		v.draw_texture_rect(tex, Rect2(cellr.get_center() - sz * 0.5, sz), false, Color(1, 1, 1, 0.35))
-		if not g.brick_at(to.x, to.y).is_empty():
+		var eats := false
+		for dc in b.w:
+			for dr in b.h:
+				var o := g.brick_at(to.x + dc, to.y + dr)
+				eats = eats or (not o.is_empty() and o.side == "me")
+		if eats:
 			v.draw_line(cellr.position + Vector2(6, 6), cellr.end - Vector2(6, 6), Color("ff3b3b"), 3.0)
 			v.draw_line(Vector2(cellr.end.x - 6, cellr.position.y + 6), Vector2(cellr.position.x + 6, cellr.end.y - 6), Color("ff3b3b"), 3.0)
 
@@ -186,6 +198,13 @@ static func _left(v: BrickView, g: BrickGame) -> void:
 			"R": "가로세로 터짐 · 적: 4칸", "Q": "둘레 8칸 · 적: 4칸"}[k]
 		_text(v, Vector2(132, y + 19), d, 12, DIM)
 		y += 30.0
+	# 변형 기물 · 거대 기물 (12-03)
+	for k2 in ["A", "C", "Z"]:
+		v.draw_texture_rect(BrickSprites.tex(k2, "me"), Rect2(Vector2(28 + ["A", "C", "Z"].find(k2) * 28, y), Vector2(28, 28)), false)
+	_text(v, Vector2(118, y + 19), "%d·%d·%d원 변형: 비숍·룩·퀸 + 나이트" % [int(val.get("A", 0)), int(val.get("C", 0)), int(val.get("Z", 0))], 12, DIM)
+	y += 30.0
+	_text(v, Vector2(30, y + 16), "금테 2×2 거대 기물 = 값 ×%d · 한 칸씩" % int(g.num("big", "value_mult", 4)), 13, BrickView.MONEY)
+	y += 24.0
 	y += 8.0
 	_text(v, Vector2(30, y + 6), "빨간 점선 = 적의 다음 수", 13, Color("ff7a7a"))
 	_text(v, Vector2(30, y + 26), "적에게 잡힌 내 기물은 돈 없음", 13, Color("ff7a7a"))
